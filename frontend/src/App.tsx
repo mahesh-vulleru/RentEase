@@ -1,0 +1,60 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider } from './context/AuthContext';
+import { PublicLayout } from './components/shared/PublicLayout';
+import { DashboardLayout } from './components/shared/DashboardLayout';
+import { ProtectedRoute } from './components/shared/ProtectedRoute';
+import { HomePage } from './pages/public/HomePage';
+import { PropertiesPage } from './pages/public/PropertiesPage';
+import { PropertyDetailPage } from './pages/public/PropertyDetailPage';
+import { LoginPage } from './pages/public/LoginPage';
+import { RegisterPage } from './pages/public/RegisterPage';
+import { AboutPage } from './pages/public/AboutPage';
+import { TenantDashboard } from './pages/dashboards/TenantDashboard';
+import { OwnerDashboard } from './pages/dashboards/OwnerDashboard';
+import { AgentDashboard } from './pages/dashboards/AgentDashboard';
+import { AdminDashboard } from './pages/dashboards/AdminDashboard';
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route element={<PublicLayout />}>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/properties" element={<PropertiesPage />} />
+            <Route path="/properties/:id" element={<PropertyDetailPage />} />
+            <Route path="/about" element={<AboutPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+          </Route>
+
+          <Route element={<ProtectedRoute allowedRoles={['tenant', 'admin']} />}>
+            <Route element={<DashboardLayout />}>
+              <Route path="/dashboard/tenant" element={<TenantDashboard />} />
+            </Route>
+          </Route>
+
+          <Route element={<ProtectedRoute allowedRoles={['owner', 'admin']} />}>
+            <Route element={<DashboardLayout />}>
+              <Route path="/dashboard/owner" element={<OwnerDashboard />} />
+            </Route>
+          </Route>
+
+          <Route element={<ProtectedRoute allowedRoles={['agent', 'admin']} />}>
+            <Route element={<DashboardLayout />}>
+              <Route path="/dashboard/agent" element={<AgentDashboard />} />
+            </Route>
+          </Route>
+
+          <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
+            <Route element={<DashboardLayout />}>
+              <Route path="/dashboard/admin" element={<AdminDashboard />} />
+            </Route>
+          </Route>
+
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
+  );
+}

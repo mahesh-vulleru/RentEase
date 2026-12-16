@@ -1,0 +1,96 @@
+import { Link, NavLink } from 'react-router-dom';
+import {
+  Building2,
+  CreditCard,
+  FileText,
+  Home,
+  LayoutDashboard,
+  LogOut,
+  ShieldCheck,
+  Users,
+  Wrench,
+} from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { UserRole } from '../../types';
+
+const roleNavItems: Record<UserRole, { label: string; to: string; icon: React.ComponentType<{ className?: string }> }[]> = {
+  tenant: [
+    { label: 'Overview', to: '/dashboard/tenant', icon: LayoutDashboard },
+    { label: 'Browse Properties', to: '/properties', icon: Home },
+    { label: 'Rent Payments', to: '/dashboard/tenant', icon: CreditCard },
+    { label: 'Maintenance', to: '/dashboard/tenant', icon: Wrench },
+  ],
+  owner: [
+    { label: 'Portfolio', to: '/dashboard/owner', icon: LayoutDashboard },
+    { label: 'My Properties', to: '/dashboard/owner', icon: Building2 },
+    { label: 'Leases', to: '/dashboard/owner', icon: FileText },
+    { label: 'Payments', to: '/dashboard/owner', icon: CreditCard },
+  ],
+  agent: [
+    { label: 'Agent Desk', to: '/dashboard/agent', icon: LayoutDashboard },
+    { label: 'Listings', to: '/properties', icon: Building2 },
+    { label: 'Clients', to: '/dashboard/agent', icon: Users },
+    { label: 'Maintenance', to: '/dashboard/agent', icon: Wrench },
+  ],
+  admin: [
+    { label: 'Platform Overview', to: '/dashboard/admin', icon: ShieldCheck },
+    { label: 'Users', to: '/dashboard/admin', icon: Users },
+    { label: 'Properties', to: '/properties', icon: Building2 },
+    { label: 'Leases & Billing', to: '/dashboard/admin', icon: FileText },
+  ],
+};
+
+export function Sidebar() {
+  const { user, logout } = useAuth();
+  const role: UserRole = user?.role || 'tenant';
+  const items = roleNavItems[role];
+
+  return (
+    <aside className="flex w-64 flex-col border-r border-slate-200 bg-white">
+      <div className="flex h-16 items-center gap-2 border-b border-slate-200 px-6">
+        <Link to="/" className="flex items-center gap-2 text-lg font-bold text-indigo-600">
+          <Building2 className="h-6 w-6" />
+          <span>RentEase</span>
+        </Link>
+      </div>
+
+      <div className="border-b border-slate-100 px-6 py-4">
+        <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">{role} portal</p>
+        <p className="mt-1 truncate text-sm font-medium text-slate-900">{user?.name || 'Guest'}</p>
+        <p className="truncate text-xs text-slate-500">{user?.email}</p>
+      </div>
+
+      <nav className="flex-1 space-y-1 p-4">
+        {items.map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.label}
+              to={item.to}
+              className={({ isActive }) =>
+                `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                  isActive
+                    ? 'bg-indigo-50 text-indigo-700'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`
+              }
+            >
+              <Icon className="h-4 w-4" />
+              {item.label}
+            </NavLink>
+          );
+        })}
+      </nav>
+
+      <div className="border-t border-slate-200 p-4">
+        <button
+          onClick={logout}
+          className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+        >
+          <LogOut className="h-4 w-4" />
+          Sign out
+        </button>
+      </div>
+    </aside>
+  );
+}
