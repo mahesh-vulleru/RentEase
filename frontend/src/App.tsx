@@ -23,6 +23,7 @@ import { AgentLeadsPage } from './pages/dashboards/AgentLeadsPage';
 import { AgentVisitsPage } from './pages/dashboards/AgentVisitsPage';
 import { AgentAgreementsPage } from './pages/dashboards/AgentAgreementsPage';
 import { AdminDashboard } from './pages/dashboards/AdminDashboard';
+import { AdminUsers } from './pages/dashboards/AdminUsers';
 import { ProfilePage } from './pages/dashboards/ProfilePage';
 
 export default function App() {
@@ -70,6 +71,7 @@ export default function App() {
           <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
             <Route element={<DashboardLayout />}>
               <Route path="/dashboard/admin" element={<AdminDashboard />} />
+              <Route path="/dashboard/admin/users" element={<AdminUsers />} />
             </Route>
           </Route>
 
