@@ -647,6 +647,12 @@ export function TenantDashboard() {
                       {overview?.overduePaymentsCount} overdue
                     </span>
                   )}
+                  <Link
+                    to="/dashboard/tenant/payments"
+                    className="font-semibold text-indigo-600 hover:text-indigo-700"
+                  >
+                    Receipts & Ledger
+                  </Link>
                 </div>
               </div>
               {data && data.recentPayments.length > 0 ? (
