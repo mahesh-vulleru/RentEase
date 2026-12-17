@@ -20,6 +20,7 @@ import { OwnerDashboard } from './pages/dashboards/OwnerDashboard';
 import { AgentDashboard } from './pages/dashboards/AgentDashboard';
 import { AdminDashboard } from './pages/dashboards/AdminDashboard';
 import { AdminUsers } from './pages/dashboards/AdminUsers';
+import { PropertyVerification } from './pages/dashboards/PropertyVerification';
 import { ProfilePage } from './pages/dashboards/ProfilePage';
 
 export default function App() {
@@ -64,6 +65,7 @@ export default function App() {
             <Route element={<DashboardLayout />}>
               <Route path="/dashboard/admin" element={<AdminDashboard />} />
               <Route path="/dashboard/admin/users" element={<AdminUsers />} />
+              <Route path="/dashboard/admin/properties" element={<PropertyVerification />} />
             </Route>
           </Route>
 

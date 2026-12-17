@@ -1,7 +1,7 @@
 import mongoose, { Document, Schema, Types } from 'mongoose';
 
 export type PropertyType = 'apartment' | 'house' | 'villa' | 'studio' | 'commercial';
-export type PropertyStatus = 'available' | 'rented' | 'maintenance' | 'pending_approval';
+export type PropertyStatus = 'available' | 'rented' | 'maintenance' | 'pending_approval' | 'rejected';
 
 export interface IProperty extends Document {
   title: string;
@@ -19,6 +19,10 @@ export interface IProperty extends Document {
   bathrooms: number;
   areaSqFt: number;
   status: PropertyStatus;
+  decision?: 'approved' | 'rejected';
+  reviewedBy?: Types.ObjectId;
+  reviewedAt?: Date;
+  rejectionReason?: string;
   amenities: string[];
   images: string[];
   owner: Types.ObjectId;
@@ -50,9 +54,13 @@ const propertySchema = new Schema<IProperty>(
     areaSqFt: { type: Number, required: true, min: 0 },
     status: {
       type: String,
-      enum: ['available', 'rented', 'maintenance', 'pending_approval'],
+      enum: ['available', 'rented', 'maintenance', 'pending_approval', 'rejected'],
       default: 'available',
     },
+    decision: { type: String, enum: ['approved', 'rejected'], select: false },
+    reviewedBy: { type: Schema.Types.ObjectId, ref: 'User', select: false },
+    reviewedAt: { type: Date, select: false },
+    rejectionReason: { type: String, trim: true, maxlength: 1000, select: false },
     amenities: [{ type: String }],
     images: [{ type: String }],
     owner: { type: Schema.Types.ObjectId, ref: 'User', required: true },

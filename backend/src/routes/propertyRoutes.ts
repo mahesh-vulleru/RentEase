@@ -4,14 +4,26 @@ import { Property } from '../models/Property.js';
 
 const router = Router();
 
+// Ordinary listing writes cannot set review metadata or use MongoDB update operators.
+function listingFields(body: Record<string, unknown>) {
+  if (body.status !== undefined && (typeof body.status !== 'string' || body.status === 'rejected')) {
+    throw new Error('Invalid listing status. Rejection requires an admin review.');
+  }
+  const allowed = ['title', 'description', 'address', 'price', 'type', 'bedrooms', 'bathrooms',
+    'areaSqFt', 'status', 'amenities', 'images', 'owner', 'agent', 'featured'];
+  return Object.fromEntries(Object.entries(body).filter(([key]) => allowed.includes(key)));
+}
+
+const publicStatus = { $nin: ['pending_approval', 'rejected'] };
+
 router.get('/', async (req, res: Response) => {
   try {
     const { city, type, status, minPrice, maxPrice } = req.query;
-    const filter: Record<string, unknown> = {};
+    const filter: Record<string, unknown> = { status: publicStatus };
 
     if (city) filter['address.city'] = new RegExp(String(city), 'i');
     if (type) filter.type = String(type);
-    if (status) filter.status = String(status);
+    if (status) filter.status = { ...publicStatus, $eq: String(status) };
     if (minPrice || maxPrice) {
       filter.price = {
         ...(minPrice ? { $gte: Number(minPrice) } : {}),
@@ -32,7 +44,7 @@ router.get('/', async (req, res: Response) => {
 
 router.get('/:id', async (req, res: Response) => {
   try {
-    const property = await Property.findById(req.params.id)
+    const property = await Property.findOne({ _id: req.params.id, status: publicStatus })
       .populate('owner', 'name email phone')
       .populate('agent', 'name email phone');
 
@@ -49,7 +61,8 @@ router.get('/:id', async (req, res: Response) => {
 router.post('/', protect, authorize('owner', 'agent', 'admin'), async (req: AuthRequest, res: Response) => {
   try {
     const property = await Property.create({
-      ...req.body,
+      ...listingFields(req.body),
+      status: req.user?.role === 'admin' ? (req.body.status ?? 'available') : 'pending_approval',
       owner: req.body.owner || req.user?.id,
     });
     res.status(201).json({ property });
@@ -60,7 +73,12 @@ router.post('/', protect, authorize('owner', 'agent', 'admin'), async (req: Auth
 
 router.put('/:id', protect, authorize('owner', 'agent', 'admin'), async (req: AuthRequest, res: Response) => {
   try {
-    const property = await Property.findByIdAndUpdate(req.params.id, req.body, {
+    const changes = listingFields(req.body);
+    const property = await Property.findOneAndUpdate({
+      _id: req.params.id,
+      ...(changes.status === 'pending_approval' ? { decision: { $exists: false } }
+        : changes.status !== undefined ? { status: publicStatus } : {}),
+    }, { $set: changes }, {
       new: true,
       runValidators: true,
     });
