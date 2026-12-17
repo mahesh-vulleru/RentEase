@@ -1,5 +1,5 @@
 import { ChangeEvent, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, ImagePlus, Loader2, Star, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, ImagePlus, Loader2, RotateCcw, Star, Trash2, X } from 'lucide-react';
 import { uploadPropertyImages } from '../../services/api';
 import {
   moveImageItem,
@@ -14,8 +14,52 @@ interface PropertyImageUploadProps {
 
 export function PropertyImageUpload({ images, onChange }: PropertyImageUploadProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadSuccess, setUploadSuccess] = useState(false);
+  const [uploadCancelled, setUploadCancelled] = useState(false);
+  const [failedFiles, setFailedFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
+
+  const performUpload = async (filesToUpload: File[]) => {
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setIsUploading(true);
+    setUploadProgress(null);
+    setUploadSuccess(false);
+    setUploadCancelled(false);
+    setError(null);
+    try {
+      const result = await uploadPropertyImages(
+        filesToUpload,
+        (percent) => setUploadProgress(percent),
+        controller.signal
+      );
+      onChange([...images, ...result.images]);
+      setFailedFiles([]);
+      setUploadSuccess(true);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setUploadCancelled(true);
+        setFailedFiles([]);
+        setError(null);
+      } else {
+        setUploadSuccess(false);
+        setFailedFiles(filesToUpload);
+        setError('Property image upload failed. Please try again.');
+      }
+    } finally {
+      abortControllerRef.current = null;
+      setIsUploading(false);
+      setUploadProgress(null);
+    }
+  };
+
+  const handleCancelUpload = () => {
+    abortControllerRef.current?.abort();
+  };
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
@@ -35,16 +79,8 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
       return;
     }
 
-    setIsUploading(true);
-    try {
-      const result = await uploadPropertyImages(valid as File[]);
-      onChange([...images, ...result.images]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to upload images');
-    } finally {
-      setIsUploading(false);
-      e.target.value = '';
-    }
+    await performUpload(valid as File[]);
+    e.target.value = '';
   };
 
   const handleRemove = (index: number) => {
@@ -86,10 +122,58 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
         />
       </div>
 
-      {error && (
-        <p role="alert" className="text-xs text-red-600">
-          {error}
+      {isUploading && (
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-xs text-slate-600">
+            <span>Uploading images...</span>
+            <div className="flex items-center gap-2">
+              {uploadProgress !== null && <span>{uploadProgress}%</span>}
+              <button
+                type="button"
+                onClick={handleCancelUpload}
+                className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <X className="h-3 w-3" />
+                Cancel
+              </button>
+            </div>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+            <div
+              className="h-full bg-indigo-600 transition-all duration-150"
+              style={{ width: `${uploadProgress ?? 0}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {uploadCancelled && !isUploading && !error && (
+        <p role="status" className="text-xs text-slate-600">
+          Upload cancelled
         </p>
+      )}
+
+      {uploadSuccess && !isUploading && !error && (
+        <p role="status" className="flex items-center gap-1.5 text-xs text-emerald-600">
+          <CheckCircle2 className="h-3.5 w-3.5" />
+          Upload complete
+        </p>
+      )}
+
+      {error && (
+        <div role="alert" className="flex items-center justify-between gap-2 text-xs text-red-600">
+          <span>{error}</span>
+          {failedFiles.length > 0 && !isUploading && (
+            <button
+              type="button"
+              onClick={() => performUpload(failedFiles)}
+              className="inline-flex shrink-0 items-center gap-1 rounded border border-red-300 bg-white px-2 py-1 font-medium text-red-700 hover:bg-red-50"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Retry
+            </button>
+          )}
+        </div>
       )}
 
       {images.length > 0 && (

@@ -1,0 +1,1157 @@
+import crypto from 'node:crypto';
+import { Router, Response } from 'express';
+import { Types } from 'mongoose';
+import { AuthRequest, authorize, protect } from '../middleware/auth.js';
+import { Application } from '../models/Application.js';
+import { Lease } from '../models/Lease.js';
+import { MaintenanceRequest } from '../models/MaintenanceRequest.js';
+import { Payment } from '../models/Payment.js';
+import { Property } from '../models/Property.js';
+import { SavedProperty } from '../models/SavedProperty.js';
+import { User } from '../models/User.js';
+import { Visit } from '../models/Visit.js';
+
+const router = Router();
+const MAINTENANCE_PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
+const MAINTENANCE_STATUSES = ['open', 'in_progress', 'resolved', 'closed'] as const;
+const PAYMENT_METHODS = ['card', 'bank_transfer', 'ach', 'cash'] as const;
+const ACTIVITY_CATEGORIES = ['payment', 'application', 'maintenance', 'visit'] as const;
+const RENEWAL_ACTIONS = ['renew', 'move_out'] as const;
+const ALLOWED_RENEWAL_TERMS = [6, 12, 24] as const;
+
+router.get('/dashboard', protect, authorize('tenant', 'admin'), async (req: AuthRequest, res: Response) => {
+  try {
+    const tenantId = req.user!.id;
+    const tenantEmail = req.user!.email.toLowerCase();
+
+    const [leases, payments, maintenanceRequests, applications, savedPropertiesCount, savedPreview, upcomingVisits] =
+      await Promise.all([
+        Lease.find({ tenant: tenantId }).populate('property', 'title address price').sort({ startDate: -1 }).lean(),
+        Payment.find({ tenant: tenantId }).sort({ dueDate: -1 }).limit(6).lean(),
+        MaintenanceRequest.find({ tenant: tenantId })
+          .populate('property', 'title')
+          .sort({ createdAt: -1 })
+          .limit(6)
+          .lean(),
+        Application.find({ applicant: tenantId })
+          .populate('property', 'title address price')
+          .sort({ createdAt: -1 })
+          .limit(6)
+          .lean(),
+        SavedProperty.countDocuments({ tenant: tenantId }),
+        SavedProperty.find({ tenant: tenantId })
+          .populate('property', 'title address price status')
+          .sort({ createdAt: -1 })
+          .limit(3)
+          .lean(),
+        Visit.find({ tenantEmail, status: { $in: ['Pending', 'Confirmed'] } })
+          .populate('property', 'title address')
+          .sort({ visitDate: 1 })
+          .limit(4)
+          .lean(),
+      ]);
+
+    const activeLeases = leases.filter((lease) => lease.status === 'active');
+    const primaryLease = activeLeases[0] ?? null;
+
+    const unpaidPayments = payments
+      .filter((p) => p.status === 'pending' || p.status === 'overdue')
+      .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
+    const nextPayment = unpaidPayments[0] ?? null;
+    const totalPaidAmount = payments
+      .filter((p) => p.status === 'paid')
+      .reduce((sum, p) => sum + (p.amount || 0), 0);
+    const pendingPaymentsCount = payments.filter((p) => p.status === 'pending').length;
+    const overduePaymentsCount = payments.filter((p) => p.status === 'overdue').length;
+
+    const openRequests = maintenanceRequests.filter(
+      (item) => item.status === 'open' || item.status === 'in_progress'
+    );
+
+    res.json({
+      overview: {
+        activeLeasesCount: activeLeases.length,
+        activePropertyId:
+          (primaryLease?.property as { _id?: unknown } | undefined)?._id
+            ? String((primaryLease?.property as { _id?: unknown })._id)
+            : null,
+        activePropertyTitle:
+          (primaryLease?.property as { title?: string } | undefined)?.title ?? null,
+        nextRentDueAmount: nextPayment?.amount ?? primaryLease?.monthlyRent ?? 0,
+        nextRentDueDate: nextPayment?.dueDate ?? null,
+        totalPaidAmount,
+        pendingPaymentsCount,
+        overduePaymentsCount,
+        openMaintenanceCount: openRequests.length,
+        latestMaintenanceTitle: openRequests[0]?.title ?? null,
+        activeLeaseEndDate: primaryLease?.endDate ?? null,
+        applicationsCount: applications.length,
+        savedPropertiesCount,
+        upcomingVisitsCount: upcomingVisits.length,
+      },
+      activeLease: primaryLease,
+      recentPayments: payments,
+      maintenanceRequests,
+      recentApplications: applications,
+      savedPreview: savedPreview.filter((item) => Boolean(item.property)),
+      upcomingVisits,
+    });
+  } catch {
+    res.status(500).json({ message: 'Unable to load tenant dashboard data' });
+  }
+});
+
+router.post(
+  '/maintenance',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const tenantId = req.user!.id;
+      const body = (req.body ?? {}) as {
+        propertyId?: unknown;
+        title?: unknown;
+        description?: unknown;
+        priority?: unknown;
+      };
+
+      const title = typeof body.title === 'string' ? body.title.trim() : '';
+      const description = typeof body.description === 'string' ? body.description.trim() : '';
+      const rawPriority = typeof body.priority === 'string' ? body.priority.trim().toLowerCase() : 'medium';
+
+      if (title.length < 3 || title.length > 120) {
+        res.status(400).json({ message: 'Title must be between 3 and 120 characters' });
+        return;
+      }
+
+      if (description.length < 5 || description.length > 1000) {
+        res.status(400).json({ message: 'Description must be between 5 and 1000 characters' });
+        return;
+      }
+
+      if (!MAINTENANCE_PRIORITIES.includes(rawPriority as (typeof MAINTENANCE_PRIORITIES)[number])) {
+        res.status(400).json({ message: 'Invalid maintenance priority' });
+        return;
+      }
+
+      let propertyId = typeof body.propertyId === 'string' ? body.propertyId.trim() : '';
+      if (!propertyId) {
+        const activeLease = await Lease.findOne({ tenant: tenantId, status: 'active' }).lean();
+        if (activeLease?.property) {
+          propertyId = String(activeLease.property);
+        }
+      }
+
+      if (!Types.ObjectId.isValid(propertyId)) {
+        res.status(400).json({ message: 'A valid property is required for maintenance requests' });
+        return;
+      }
+
+      const created = await MaintenanceRequest.create({
+        property: propertyId,
+        tenant: tenantId,
+        title,
+        description,
+        priority: rawPriority,
+        status: 'open',
+      });
+
+      res.status(201).json({
+        message: 'Maintenance request submitted',
+        maintenanceRequest: created,
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to submit maintenance request' });
+    }
+  }
+);
+
+router.get(
+  '/saved-properties',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const tenantId = req.user!.id;
+      const records = await SavedProperty.find({ tenant: tenantId })
+        .populate('property')
+        .sort({ createdAt: -1 })
+        .lean();
+
+      const savedProperties = records
+        .filter((record) => Boolean(record.property))
+        .map((record) => ({
+          _id: record._id,
+          savedAt: record.createdAt,
+          property: record.property,
+        }));
+
+      res.json({ savedProperties });
+    } catch {
+      res.status(500).json({ message: 'Unable to load saved properties' });
+    }
+  }
+);
+
+router.post(
+  '/saved-properties',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const tenantId = req.user!.id;
+      const propertyId = typeof req.body?.propertyId === 'string' ? req.body.propertyId.trim() : '';
+
+      if (!Types.ObjectId.isValid(propertyId)) {
+        res.status(400).json({ message: 'Invalid property identifier' });
+        return;
+      }
+
+      const property = await Property.findById(propertyId).lean();
+      if (!property) {
+        res.status(404).json({ message: 'Property not found' });
+        return;
+      }
+
+      const existing = await SavedProperty.findOne({ tenant: tenantId, property: propertyId }).lean();
+      if (existing) {
+        res.status(409).json({ message: 'Property is already saved to your favourites' });
+        return;
+      }
+
+      const created = await SavedProperty.create({ tenant: tenantId, property: propertyId });
+      res.status(201).json({
+        message: 'Property saved to favourites',
+        savedProperty: {
+          _id: created.id,
+          property,
+          savedAt: created.createdAt,
+        },
+      });
+    } catch (error) {
+      if ((error as { code?: number }).code === 11000) {
+        res.status(409).json({ message: 'Property is already saved to your favourites' });
+        return;
+      }
+      res.status(500).json({ message: 'Unable to save property' });
+    }
+  }
+);
+
+router.delete(
+  '/saved-properties/:propertyId',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const tenantId = req.user!.id;
+      const propertyId = String(req.params.propertyId ?? '').trim();
+
+      if (!Types.ObjectId.isValid(propertyId)) {
+        res.status(400).json({ message: 'Invalid property identifier' });
+        return;
+      }
+
+      const removed = await SavedProperty.findOneAndDelete({
+        tenant: tenantId,
+        property: propertyId,
+      });
+
+      if (!removed) {
+        res.status(404).json({ message: 'Saved property not found' });
+        return;
+      }
+
+      res.json({ message: 'Property removed from favourites', propertyId });
+    } catch {
+      res.status(500).json({ message: 'Unable to remove saved property' });
+    }
+  }
+);
+
+router.get(
+  '/applications',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const applications = await Application.find({ applicant: req.user!.id })
+        .populate('property', 'title address price status')
+        .populate('owner', 'name email')
+        .sort({ createdAt: -1 })
+        .lean();
+
+      res.json({ applications });
+    } catch {
+      res.status(500).json({ message: 'Unable to load rental applications' });
+    }
+  }
+);
+
+router.post(
+  '/applications',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const tenantId = req.user!.id;
+      const body = (req.body ?? {}) as {
+        propertyId?: unknown;
+        moveInDate?: unknown;
+        monthlyIncome?: unknown;
+        occupants?: unknown;
+        employmentStatus?: unknown;
+        notes?: unknown;
+      };
+
+      const propertyId = typeof body.propertyId === 'string' ? body.propertyId.trim() : '';
+      if (!Types.ObjectId.isValid(propertyId)) {
+        res.status(400).json({ message: 'Please select a valid property' });
+        return;
+      }
+
+      const rawMoveIn = typeof body.moveInDate === 'string' ? body.moveInDate.trim() : '';
+      const moveInDate = new Date(rawMoveIn);
+      if (!rawMoveIn || Number.isNaN(moveInDate.getTime())) {
+        res.status(400).json({ message: 'Please enter a valid move-in date' });
+        return;
+      }
+
+      const todayStart = new Date();
+      todayStart.setUTCHours(0, 0, 0, 0);
+      if (moveInDate.getTime() < todayStart.getTime()) {
+        res.status(400).json({ message: 'Move-in date cannot be in the past' });
+        return;
+      }
+
+      const monthlyIncome = Number(body.monthlyIncome);
+      if (!Number.isFinite(monthlyIncome) || monthlyIncome <= 0) {
+        res.status(400).json({ message: 'Monthly income must be a positive number' });
+        return;
+      }
+
+      const occupants = body.occupants !== undefined ? Number(body.occupants) : 1;
+      if (!Number.isInteger(occupants) || occupants < 1 || occupants > 20) {
+        res.status(400).json({ message: 'Occupants must be a whole number between 1 and 20' });
+        return;
+      }
+
+      const employmentStatus =
+        typeof body.employmentStatus === 'string' ? body.employmentStatus.trim() : '';
+      if (employmentStatus.length > 100) {
+        res.status(400).json({ message: 'Employment status must be 100 characters or fewer' });
+        return;
+      }
+
+      const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
+      if (notes.length > 1000) {
+        res.status(400).json({ message: 'Application notes must be 1000 characters or fewer' });
+        return;
+      }
+
+      const property = await Property.findById(propertyId).lean();
+      if (!property) {
+        res.status(404).json({ message: 'Property not found' });
+        return;
+      }
+
+      if (property.status !== 'available') {
+        res.status(400).json({ message: 'This property is not currently available for applications' });
+        return;
+      }
+
+      const activeDuplicate = await Application.findOne({
+        property: propertyId,
+        applicant: tenantId,
+        status: { $in: ['submitted', 'under_review'] },
+      }).lean();
+
+      if (activeDuplicate) {
+        res.status(409).json({ message: 'You already have an active application for this property' });
+        return;
+      }
+
+      const created = await Application.create({
+        property: propertyId,
+        applicant: tenantId,
+        owner: property.owner,
+        moveInDate,
+        monthlyIncome,
+        occupants,
+        ...(employmentStatus ? { employmentStatus } : {}),
+        ...(notes ? { notes } : {}),
+        status: 'submitted',
+      });
+
+      res.status(201).json({
+        message: 'Rental application submitted successfully',
+        application: created,
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to submit rental application' });
+    }
+  }
+);
+
+router.get(
+  '/applications/:id',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid application identifier' });
+        return;
+      }
+
+      const application = await Application.findById(id)
+        .populate('property', 'title address price status')
+        .populate('owner', 'name email')
+        .lean();
+
+      if (!application) {
+        res.status(404).json({ message: 'Application not found' });
+        return;
+      }
+
+      if (req.user!.role !== 'admin' && String(application.applicant) !== req.user!.id) {
+        res.status(403).json({ message: 'Forbidden: cannot access another tenant application' });
+        return;
+      }
+
+      res.json({ application });
+    } catch {
+      res.status(500).json({ message: 'Unable to load application' });
+    }
+  }
+);
+
+router.patch(
+  '/applications/:id/withdraw',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid application identifier' });
+        return;
+      }
+
+      const application = await Application.findById(id);
+      if (!application) {
+        res.status(404).json({ message: 'Application not found' });
+        return;
+      }
+
+      if (req.user!.role !== 'admin' && String(application.applicant) !== req.user!.id) {
+        res.status(403).json({ message: 'Forbidden: cannot modify another tenant application' });
+        return;
+      }
+
+      if (application.status !== 'submitted' && application.status !== 'under_review') {
+        res.status(400).json({ message: 'Only pending applications can be withdrawn' });
+        return;
+      }
+
+      application.status = 'withdrawn';
+      application.withdrawnAt = new Date();
+      await application.save();
+
+      res.json({
+        message: 'Application withdrawn',
+        application,
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to withdraw application' });
+    }
+  }
+);
+
+router.get(
+  '/payments',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const tenantId = req.user!.id;
+      const [leases, payments] = await Promise.all([
+        Lease.find({ tenant: tenantId })
+          .populate('property', 'title address price')
+          .populate('owner', 'name email')
+          .sort({ startDate: -1 })
+          .lean(),
+        Payment.find({ tenant: tenantId })
+          .populate('lease', 'monthlyRent startDate endDate status')
+          .sort({ dueDate: -1 })
+          .lean(),
+      ]);
+
+      const totalPaid = payments
+        .filter((p) => p.status === 'paid')
+        .reduce((sum, p) => sum + (p.amount || 0), 0);
+      const totalPending = payments
+        .filter((p) => p.status === 'pending')
+        .reduce((sum, p) => sum + (p.amount || 0), 0);
+      const totalOverdue = payments
+        .filter((p) => p.status === 'overdue')
+        .reduce((sum, p) => sum + (p.amount || 0), 0);
+
+      res.json({
+        leases,
+        payments,
+        summary: {
+          totalPaid,
+          totalPending,
+          totalOverdue,
+        },
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to load lease and payment records' });
+    }
+  }
+);
+
+router.post(
+  '/payments/:id/pay',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const paymentId = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(paymentId)) {
+        res.status(400).json({ message: 'Invalid payment identifier' });
+        return;
+      }
+
+      const method = typeof req.body?.method === 'string' ? req.body.method.trim().toLowerCase() : 'card';
+      if (!PAYMENT_METHODS.includes(method as (typeof PAYMENT_METHODS)[number])) {
+        res.status(400).json({ message: 'Payment method must be card, bank_transfer, ach, or cash' });
+        return;
+      }
+
+      const payment = await Payment.findById(paymentId);
+      if (!payment) {
+        res.status(404).json({ message: 'Payment record not found' });
+        return;
+      }
+
+      if (req.user!.role !== 'admin' && String(payment.tenant) !== req.user!.id) {
+        res.status(403).json({ message: 'Forbidden: cannot pay another tenant invoice' });
+        return;
+      }
+
+      if (payment.status !== 'pending' && payment.status !== 'overdue') {
+        res.status(400).json({ message: 'Only pending or overdue invoices can be paid' });
+        return;
+      }
+
+      payment.status = 'paid';
+      payment.paidDate = new Date();
+      payment.method = method as (typeof PAYMENT_METHODS)[number];
+      payment.transactionRef = `TXN-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      await payment.save();
+
+      res.json({
+        message: 'Rent payment recorded successfully',
+        payment,
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to process rent payment' });
+    }
+  }
+);
+
+router.post(
+  '/visits',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        propertyId?: unknown;
+        visitDate?: unknown;
+        timeSlot?: unknown;
+        notes?: unknown;
+      };
+
+      const propertyId = typeof body.propertyId === 'string' ? body.propertyId.trim() : '';
+      if (!Types.ObjectId.isValid(propertyId)) {
+        res.status(400).json({ message: 'Please select a valid property' });
+        return;
+      }
+
+      const rawDate = typeof body.visitDate === 'string' ? body.visitDate.trim() : '';
+      const visitDate = new Date(rawDate);
+      if (!rawDate || Number.isNaN(visitDate.getTime())) {
+        res.status(400).json({ message: 'Please choose a valid visit date' });
+        return;
+      }
+
+      const todayStart = new Date();
+      todayStart.setUTCHours(0, 0, 0, 0);
+      if (visitDate.getTime() < todayStart.getTime()) {
+        res.status(400).json({ message: 'Visit date cannot be in the past' });
+        return;
+      }
+
+      const timeSlot = typeof body.timeSlot === 'string' ? body.timeSlot.trim() : '';
+      if (timeSlot.length < 3 || timeSlot.length > 50) {
+        res.status(400).json({ message: 'Please provide a valid time slot' });
+        return;
+      }
+
+      const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
+      if (notes.length > 500) {
+        res.status(400).json({ message: 'Notes must be 500 characters or fewer' });
+        return;
+      }
+
+      const property = await Property.findById(propertyId).lean();
+      if (!property) {
+        res.status(404).json({ message: 'Property not found' });
+        return;
+      }
+
+      const assignedCoordinator = property.agent ?? property.owner;
+      if (!assignedCoordinator) {
+        res.status(400).json({ message: 'Property has no assigned coordinator for visits' });
+        return;
+      }
+
+      const created = await Visit.create({
+        agent: assignedCoordinator,
+        property: propertyId,
+        tenantName: req.user!.name,
+        tenantEmail: req.user!.email.toLowerCase(),
+        visitDate,
+        timeSlot,
+        status: 'Pending',
+        ...(notes ? { notes } : {}),
+        history: [
+          {
+            status: 'Pending',
+            changedBy: new Types.ObjectId(req.user!.id),
+            changedAt: new Date(),
+            note: 'Requested by tenant',
+          },
+        ],
+      });
+
+      res.status(201).json({
+        message: 'Property visit requested',
+        visit: created,
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to schedule property visit' });
+    }
+  }
+);
+
+router.get(
+  '/maintenance',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const filter: Record<string, unknown> = { tenant: req.user!.id };
+      const status = typeof req.query.status === 'string' ? req.query.status.trim().toLowerCase() : '';
+      if (status) {
+        if (!MAINTENANCE_STATUSES.includes(status as (typeof MAINTENANCE_STATUSES)[number])) {
+          res.status(400).json({ message: 'Invalid maintenance status filter' });
+          return;
+        }
+        filter.status = status;
+      }
+
+      const maintenanceRequests = await MaintenanceRequest.find(filter)
+        .populate('property', 'title address')
+        .populate('assignedAgent', 'name email')
+        .sort({ createdAt: -1 })
+        .lean();
+
+      res.json({ maintenanceRequests });
+    } catch {
+      res.status(500).json({ message: 'Unable to load maintenance requests' });
+    }
+  }
+);
+
+router.patch(
+  '/maintenance/:id/close',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid maintenance request identifier' });
+        return;
+      }
+
+      const request = await MaintenanceRequest.findById(id);
+      if (!request) {
+        res.status(404).json({ message: 'Maintenance request not found' });
+        return;
+      }
+
+      if (req.user!.role !== 'admin' && String(request.tenant) !== req.user!.id) {
+        res.status(403).json({ message: 'Forbidden: cannot modify another tenant request' });
+        return;
+      }
+
+      if (request.status === 'closed') {
+        res.status(400).json({ message: 'Maintenance request is already closed' });
+        return;
+      }
+
+      request.status = 'closed';
+      request.resolvedAt = request.resolvedAt ?? new Date();
+      await request.save();
+
+      res.json({
+        message: 'Maintenance request closed',
+        maintenanceRequest: request,
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to close maintenance request' });
+    }
+  }
+);
+
+router.get(
+  '/visits',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const visits = await Visit.find({ tenantEmail: req.user!.email.toLowerCase() })
+        .populate('property', 'title address')
+        .populate('agent', 'name email')
+        .sort({ visitDate: 1 })
+        .lean();
+
+      res.json({ visits });
+    } catch {
+      res.status(500).json({ message: 'Unable to load scheduled visits' });
+    }
+  }
+);
+
+router.patch(
+  '/visits/:id/cancel',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid visit identifier' });
+        return;
+      }
+
+      const visit = await Visit.findById(id);
+      if (!visit) {
+        res.status(404).json({ message: 'Visit not found' });
+        return;
+      }
+
+      if (
+        req.user!.role !== 'admin' &&
+        visit.tenantEmail.toLowerCase() !== req.user!.email.toLowerCase()
+      ) {
+        res.status(403).json({ message: 'Forbidden: cannot cancel another tenant visit' });
+        return;
+      }
+
+      if (visit.status !== 'Pending' && visit.status !== 'Confirmed') {
+        res.status(400).json({ message: 'Only pending or confirmed visits can be cancelled' });
+        return;
+      }
+
+      visit.status = 'Cancelled';
+      visit.history.push({
+        status: 'Cancelled',
+        changedBy: new Types.ObjectId(req.user!.id),
+        changedAt: new Date(),
+        note: 'Cancelled by tenant',
+      });
+      await visit.save();
+
+      res.json({
+        message: 'Property visit cancelled',
+        visit,
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to cancel property visit' });
+    }
+  }
+);
+
+router.get(
+  '/activity',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const tenantId = req.user!.id;
+      const tenantEmail = req.user!.email.toLowerCase();
+      const categoryFilter =
+        typeof req.query.category === 'string' ? req.query.category.trim().toLowerCase() : '';
+
+      if (
+        categoryFilter &&
+        !ACTIVITY_CATEGORIES.includes(categoryFilter as (typeof ACTIVITY_CATEGORIES)[number])
+      ) {
+        res.status(400).json({ message: 'Invalid activity category filter' });
+        return;
+      }
+
+      const [userDoc, payments, applications, maintenanceRequests, visits] = await Promise.all([
+        User.findById(tenantId).select('notificationPreferences').lean(),
+        Payment.find({ tenant: tenantId }).sort({ updatedAt: -1, dueDate: -1 }).limit(5).lean(),
+        Application.find({ applicant: tenantId })
+          .populate('property', 'title')
+          .sort({ updatedAt: -1 })
+          .limit(5)
+          .lean(),
+        MaintenanceRequest.find({ tenant: tenantId }).sort({ updatedAt: -1 }).limit(5).lean(),
+        Visit.find({ tenantEmail })
+          .populate('property', 'title')
+          .sort({ updatedAt: -1 })
+          .limit(5)
+          .lean(),
+      ]);
+
+      const prefs = {
+        paymentReminders: true,
+        applicationAlerts: true,
+        maintenanceUpdates: true,
+        ...(userDoc?.notificationPreferences ?? {}),
+      };
+
+      interface ActivityItem {
+        id: string;
+        category: 'payment' | 'application' | 'maintenance' | 'visit';
+        severity: 'info' | 'warning' | 'success' | 'urgent';
+        title: string;
+        detail: string;
+        link: string;
+        timestamp: string;
+      }
+
+      const items: ActivityItem[] = [];
+
+      if (prefs.paymentReminders) {
+        for (const p of payments) {
+          const ts = p.paidDate ?? p.updatedAt ?? p.dueDate;
+          items.push({
+            id: `pay-${String(p._id)}`,
+            category: 'payment',
+            severity: p.status === 'overdue' ? 'urgent' : p.status === 'pending' ? 'warning' : 'success',
+            title:
+              p.status === 'paid'
+                ? `Rent payment of $${p.amount.toLocaleString()} confirmed`
+                : `Rent invoice of $${p.amount.toLocaleString()} is ${p.status}`,
+            detail: `Due ${new Date(p.dueDate).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })}`,
+            link: '/dashboard/tenant/payments',
+            timestamp: new Date(ts).toISOString(),
+          });
+        }
+      }
+
+      if (prefs.applicationAlerts) {
+        for (const app of applications) {
+          const propTitle = (app.property as { title?: string } | undefined)?.title ?? 'Property';
+          items.push({
+            id: `app-${String(app._id)}`,
+            category: 'application',
+            severity:
+              app.status === 'approved'
+                ? 'success'
+                : app.status === 'rejected'
+                ? 'urgent'
+                : 'info',
+            title: `Application for ${propTitle}`,
+            detail: `Status: ${app.status.replace(/_/g, ' ')}`,
+            link: '/dashboard/tenant/applications',
+            timestamp: new Date(app.updatedAt ?? app.createdAt).toISOString(),
+          });
+        }
+      }
+
+      if (prefs.maintenanceUpdates) {
+        for (const reqItem of maintenanceRequests) {
+          items.push({
+            id: `maint-${String(reqItem._id)}`,
+            category: 'maintenance',
+            severity:
+              reqItem.status === 'resolved' || reqItem.status === 'closed'
+                ? 'success'
+                : reqItem.priority === 'urgent' || reqItem.priority === 'high'
+                ? 'warning'
+                : 'info',
+            title: reqItem.title,
+            detail: `Priority: ${reqItem.priority} · Status: ${reqItem.status.replace(/_/g, ' ')}`,
+            link: '/dashboard/tenant/maintenance',
+            timestamp: new Date(reqItem.updatedAt ?? reqItem.createdAt).toISOString(),
+          });
+        }
+      }
+
+      for (const v of visits) {
+        const propTitle = (v.property as { title?: string } | undefined)?.title ?? 'Property Tour';
+        items.push({
+          id: `visit-${String(v._id)}`,
+          category: 'visit',
+          severity: v.status === 'Confirmed' ? 'success' : v.status === 'Cancelled' ? 'warning' : 'info',
+          title: `Visit: ${propTitle}`,
+          detail: `${new Date(v.visitDate).toLocaleDateString('en-US', { month: 'short', day: '2-digit' })} at ${v.timeSlot} (${v.status})`,
+          link: '/dashboard/tenant/maintenance',
+          timestamp: new Date(v.updatedAt ?? v.createdAt ?? v.visitDate).toISOString(),
+        });
+      }
+
+      const filtered = categoryFilter
+        ? items.filter((item) => item.category === categoryFilter)
+        : items;
+
+      filtered.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
+      res.json({
+        activity: filtered.slice(0, 12),
+        preferencesApplied: prefs,
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to load tenant activity feed' });
+    }
+  }
+);
+
+router.post(
+  '/leases/:id/renewal-request',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const leaseId = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(leaseId)) {
+        res.status(400).json({ message: 'Invalid lease identifier' });
+        return;
+      }
+
+      const action = typeof req.body?.action === 'string' ? req.body.action.trim().toLowerCase() : '';
+      if (!RENEWAL_ACTIONS.includes(action as (typeof RENEWAL_ACTIONS)[number])) {
+        res.status(400).json({ message: 'Action must be either renew or move_out' });
+        return;
+      }
+
+      const termMonths = req.body?.termMonths !== undefined ? Number(req.body.termMonths) : 12;
+      if (
+        action === 'renew' &&
+        !ALLOWED_RENEWAL_TERMS.includes(termMonths as (typeof ALLOWED_RENEWAL_TERMS)[number])
+      ) {
+        res.status(400).json({ message: 'Renewal term must be 6, 12, or 24 months' });
+        return;
+      }
+
+      const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+      if (note.length > 500) {
+        res.status(400).json({ message: 'Note must be 500 characters or fewer' });
+        return;
+      }
+
+      const lease = await Lease.findById(leaseId);
+      if (!lease) {
+        res.status(404).json({ message: 'Lease not found' });
+        return;
+      }
+
+      if (req.user!.role !== 'admin' && String(lease.tenant) !== req.user!.id) {
+        res.status(403).json({ message: 'Forbidden: cannot modify another tenant lease' });
+        return;
+      }
+
+      if (lease.status !== 'active') {
+        res.status(400).json({ message: 'Renewal or move-out requests require an active lease' });
+        return;
+      }
+
+      if (lease.renewalStatus === 'requested' || lease.renewalStatus === 'move_out_notice') {
+        res.status(409).json({ message: 'A renewal or move-out request is already pending for this lease' });
+        return;
+      }
+
+      lease.renewalStatus = action === 'renew' ? 'requested' : 'move_out_notice';
+      lease.renewalTermMonths = action === 'renew' ? termMonths : undefined;
+      lease.renewalNote = note || undefined;
+      lease.renewalRequestedAt = new Date();
+      await lease.save();
+
+      res.json({
+        message:
+          action === 'renew'
+            ? `Lease renewal request for ${termMonths} months submitted`
+            : 'Move-out notice submitted',
+        lease,
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to submit lease request' });
+    }
+  }
+);
+
+router.get(
+  '/payments/:id/receipt',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const paymentId = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(paymentId)) {
+        res.status(400).json({ message: 'Invalid payment identifier' });
+        return;
+      }
+
+      const payment = await Payment.findById(paymentId)
+        .populate({
+          path: 'lease',
+          select: 'monthlyRent startDate endDate property',
+          populate: { path: 'property', select: 'title address' },
+        })
+        .populate('tenant', 'name email')
+        .populate('owner', 'name email')
+        .lean();
+
+      if (!payment) {
+        res.status(404).json({ message: 'Payment record not found' });
+        return;
+      }
+
+      const tenantField = payment.tenant as { _id?: unknown; name?: string; email?: string } | unknown;
+      const tenantOwnerId =
+        tenantField && typeof tenantField === 'object' && '_id' in tenantField
+          ? String((tenantField as { _id: unknown })._id)
+          : String(tenantField ?? '');
+
+      if (req.user!.role !== 'admin' && tenantOwnerId !== req.user!.id) {
+        res.status(403).json({ message: 'Forbidden: cannot access another tenant receipt' });
+        return;
+      }
+
+      if (payment.status !== 'paid') {
+        res.status(400).json({ message: 'Receipts are only available for paid rent invoices' });
+        return;
+      }
+
+      const leaseObj = payment.lease as
+        | {
+            property?: {
+              title?: string;
+              address?: { street?: string; city?: string; state?: string; zipCode?: string };
+            };
+          }
+        | undefined;
+      const addr = leaseObj?.property?.address;
+      const propertyAddress = addr
+        ? [addr.street, addr.city, addr.state, addr.zipCode].filter(Boolean).join(', ')
+        : '—';
+      const ownerObj = payment.owner as { name?: string } | undefined;
+      const tenantObj = payment.tenant as { name?: string; email?: string } | undefined;
+
+      res.json({
+        receipt: {
+          receiptNumber: `RCPT-${String(payment._id).slice(-6).toUpperCase()}`,
+          paymentId: String(payment._id),
+          amount: payment.amount,
+          dueDate: payment.dueDate,
+          paidDate: payment.paidDate ?? payment.updatedAt,
+          method: payment.method ?? 'card',
+          transactionRef: payment.transactionRef ?? 'N/A',
+          propertyTitle: leaseObj?.property?.title ?? 'Rental Property',
+          propertyAddress,
+          tenantName: tenantObj?.name ?? req.user!.name,
+          tenantEmail: tenantObj?.email ?? req.user!.email,
+          ownerName: ownerObj?.name ?? 'Property Owner',
+        },
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to load payment receipt' });
+    }
+  }
+);
+
+router.get(
+  '/readiness',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const tenantId = req.user!.id;
+      const [userDoc, savedCount, appsCount, leasesCount] = await Promise.all([
+        User.findById(tenantId).select('name phone address emergencyContact').lean(),
+        SavedProperty.countDocuments({ tenant: tenantId }),
+        Application.countDocuments({ applicant: tenantId }),
+        Lease.countDocuments({ tenant: tenantId, status: 'active' }),
+      ]);
+
+      const hasProfile = Boolean(userDoc?.name && userDoc?.phone && userDoc?.address);
+      const hasEmergency = Boolean(userDoc?.emergencyContact?.name && userDoc?.emergencyContact?.phone);
+      const checklist = [
+        { id: 'profile', label: 'Complete profile & phone/address', done: hasProfile, link: '/dashboard/profile' },
+        { id: 'emergency', label: 'Add emergency contact', done: hasEmergency, link: '#emergency-contact' },
+        { id: 'saved', label: 'Save a favourite property', done: savedCount > 0, link: '/properties' },
+        { id: 'application', label: 'Submit an application or hold active lease', done: appsCount > 0 || leasesCount > 0, link: '/dashboard/tenant/applications' },
+      ];
+      const completed = checklist.filter((c) => c.done).length;
+
+      res.json({
+        score: Math.round((completed / checklist.length) * 100),
+        checklist,
+        emergencyContact: userDoc?.emergencyContact ?? { name: '', relationship: '', phone: '' },
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to load tenant readiness' });
+    }
+  }
+);
+
+router.put(
+  '/readiness',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+      const relationship = typeof req.body?.relationship === 'string' ? req.body.relationship.trim() : '';
+      const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+
+      if (name.length < 2 || name.length > 100) {
+        res.status(400).json({ message: 'Emergency contact name must be 2–100 characters' });
+        return;
+      }
+      if (!/^[+\d\s()-]{7,20}$/.test(phone)) {
+        res.status(400).json({ message: 'Please enter a valid emergency phone number' });
+        return;
+      }
+
+      const updated = await User.findByIdAndUpdate(
+        req.user!.id,
+        { $set: { emergencyContact: { name, relationship, phone } } },
+        { new: true }
+      )
+        .select('emergencyContact')
+        .lean();
+
+      res.json({
+        message: 'Emergency contact saved',
+        emergencyContact: updated?.emergencyContact ?? { name, relationship, phone },
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to save emergency contact' });
+    }
+  }
+);
+
+export default router;

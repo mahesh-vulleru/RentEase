@@ -13,9 +13,21 @@ import { ResetPasswordPage } from './pages/public/ResetPasswordPage';
 import { UnauthorizedPage } from './pages/public/UnauthorizedPage';
 import { AboutPage } from './pages/public/AboutPage';
 import { TenantDashboard } from './pages/dashboards/TenantDashboard';
+import { SavedPropertiesPage } from './pages/dashboards/SavedPropertiesPage';
+import { TenantApplicationsPage } from './pages/dashboards/TenantApplicationsPage';
+import { TenantMaintenancePage } from './pages/dashboards/TenantMaintenancePage';
+import { TenantPaymentsPage } from './pages/dashboards/TenantPaymentsPage';
+import { TenantSettingsPage } from './pages/dashboards/TenantSettingsPage';
 import { OwnerDashboard } from './pages/dashboards/OwnerDashboard';
 import { AgentDashboard } from './pages/dashboards/AgentDashboard';
+import { AgentPropertiesPage } from './pages/dashboards/AgentPropertiesPage';
+import { AgentLeadsPage } from './pages/dashboards/AgentLeadsPage';
+import { AgentVisitsPage } from './pages/dashboards/AgentVisitsPage';
+import { AgentAgreementsPage } from './pages/dashboards/AgentAgreementsPage';
 import { AdminDashboard } from './pages/dashboards/AdminDashboard';
+import { AdminUsers } from './pages/dashboards/AdminUsers';
+import { AdminBookings } from './pages/dashboards/AdminBookings';
+import { PropertyVerification } from './pages/dashboards/PropertyVerification';
 import { ProfilePage } from './pages/dashboards/ProfilePage';
 
 export default function App() {
@@ -38,6 +50,11 @@ export default function App() {
           <Route element={<ProtectedRoute allowedRoles={['tenant', 'admin']} />}>
             <Route element={<DashboardLayout />}>
               <Route path="/dashboard/tenant" element={<TenantDashboard />} />
+              <Route path="/dashboard/tenant/saved" element={<SavedPropertiesPage />} />
+              <Route path="/dashboard/tenant/applications" element={<TenantApplicationsPage />} />
+              <Route path="/dashboard/tenant/payments" element={<TenantPaymentsPage />} />
+              <Route path="/dashboard/tenant/maintenance" element={<TenantMaintenancePage />} />
+              <Route path="/dashboard/tenant/settings" element={<TenantSettingsPage />} />
             </Route>
           </Route>
 
@@ -50,12 +67,19 @@ export default function App() {
           <Route element={<ProtectedRoute allowedRoles={['agent', 'admin']} />}>
             <Route element={<DashboardLayout />}>
               <Route path="/dashboard/agent" element={<AgentDashboard />} />
+              <Route path="/dashboard/agent/properties" element={<AgentPropertiesPage />} />
+              <Route path="/dashboard/agent/leads" element={<AgentLeadsPage />} />
+              <Route path="/dashboard/agent/visits" element={<AgentVisitsPage />} />
+              <Route path="/dashboard/agent/agreements" element={<AgentAgreementsPage />} />
             </Route>
           </Route>
 
           <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
             <Route element={<DashboardLayout />}>
               <Route path="/dashboard/admin" element={<AdminDashboard />} />
+              <Route path="/dashboard/admin/users" element={<AdminUsers />} />
+              <Route path="/dashboard/admin/bookings" element={<AdminBookings />} />
+              <Route path="/dashboard/admin/properties" element={<PropertyVerification />} />
             </Route>
           </Route>
 
