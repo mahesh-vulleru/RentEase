@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { BedDouble, Bath, Heart, MapPin, Maximize } from 'lucide-react';
+import { BedDouble, Bath, Heart, MapPin, Maximize, Scale } from 'lucide-react';
 import { Property } from '../../types';
 import { StatusBadge } from './StatusBadge';
 
@@ -7,24 +7,50 @@ interface PropertyCardProps {
   property: Property;
   isSaved?: boolean;
   onToggleSave?: (propertyId: string) => void;
+  isCompared?: boolean;
+  onToggleCompare?: (property: Property) => void;
 }
 
-export function PropertyCard({ property, isSaved = false, onToggleSave }: PropertyCardProps) {
+export function PropertyCard({
+  property,
+  isSaved = false,
+  onToggleSave,
+  isCompared = false,
+  onToggleCompare,
+}: PropertyCardProps) {
   return (
     <div className="group relative overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md">
-      {onToggleSave && (
-        <button
-          type="button"
-          aria-label={isSaved ? 'Remove from saved properties' : 'Save property'}
-          onClick={() => onToggleSave(property._id)}
-          className={`absolute left-3 top-3 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full border shadow-sm transition ${
-            isSaved
-              ? 'border-rose-200 bg-rose-50 text-rose-600'
-              : 'border-slate-200 bg-white/90 text-slate-600 hover:text-rose-600'
-          }`}
-        >
-          <Heart className={`h-4 w-4 ${isSaved ? 'fill-current' : ''}`} />
-        </button>
+      {(onToggleSave || onToggleCompare) && (
+        <div className="absolute left-3 top-3 z-10 flex items-center gap-1.5">
+          {onToggleSave && (
+            <button
+              type="button"
+              aria-label={isSaved ? 'Remove from saved properties' : 'Save property'}
+              onClick={() => onToggleSave(property._id)}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-full border shadow-sm transition ${
+                isSaved
+                  ? 'border-rose-200 bg-rose-50 text-rose-600'
+                  : 'border-slate-200 bg-white/90 text-slate-600 hover:text-rose-600'
+              }`}
+            >
+              <Heart className={`h-4 w-4 ${isSaved ? 'fill-current' : ''}`} />
+            </button>
+          )}
+          {onToggleCompare && (
+            <button
+              type="button"
+              aria-label={isCompared ? 'Remove from comparison' : 'Compare property'}
+              onClick={() => onToggleCompare(property)}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-full border shadow-sm transition ${
+                isCompared
+                  ? 'border-indigo-200 bg-indigo-50 text-indigo-600'
+                  : 'border-slate-200 bg-white/90 text-slate-600 hover:text-indigo-600'
+              }`}
+            >
+              <Scale className="h-4 w-4" />
+            </button>
+          )}
+        </div>
       )}
 
       <Link to={`/properties/${property._id}`} className="block">

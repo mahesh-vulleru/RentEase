@@ -4,7 +4,8 @@ import { after, afterEach, before, describe, it, mock } from 'node:test';
 import jwt from 'jsonwebtoken';
 import app from '../app.js';
 import { env } from '../config/env.js';
-import { User } from '../models/User.js';
+import { User, USER_ROLES } from '../models/User.js';
+import { ROLE_PERMISSIONS } from '../utils/permissions.js';
 
 const account = {
   id: '507f191e810c19729de860ea', name: 'Taylor', email: 't+1@example.com',
@@ -31,6 +32,96 @@ describe('Admin users API', () => {
     }));
     const token = jwt.sign({ id: 'caller', role: 'admin', tokenVersion: 0 }, env.jwtSecret);
     return { headers: { Authorization: 'Bearer ' + token } };
+  }
+
+  function assign(body: object, auth: RequestInit = {}, id = account.id) {
+    return fetch(url + '/' + id + '/role', {
+      method: 'PATCH', headers: { ...auth.headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  const promotion = { previousRole: 'tenant', role: 'admin' };
+  it('serves the shared role matrix to admins', async () => {
+    const response = await fetch(url + '/roles', authenticate());
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { roles: USER_ROLES, permissions: ROLE_PERMISSIONS });
+  });
+
+  it('requires authentication for the matrix and assignment', async () => {
+    assert.equal((await fetch(url + '/roles')).status, 401);
+    assert.equal((await assign(promotion)).status, 401);
+  });
+
+  for (const role of ['tenant', 'owner', 'agent']) {
+    it('rejects ' + role + ' despite an admin token claim', async () => {
+      const auth = authenticate(role);
+      assert.equal((await fetch(url + '/roles', auth)).status, 403);
+      assert.equal((await assign(promotion, auth)).status, 403);
+    });
+  }
+
+  it('rejects unknown roles, direct permissions, unchanged roles and invalid IDs', async () => {
+    const auth = authenticate();
+    for (const body of [{ ...promotion, role: 'root' }, { ...promotion, previousRole: 'root' },
+      { ...promotion, permissions: ['users:manage'] }, { ...promotion, role: 'tenant' }, { role: 'owner' }]) {
+      assert.equal((await assign(body, auth)).status, 400);
+    }
+    assert.equal((await assign(promotion, auth, 'bad-id')).status, 400);
+  });
+
+  it('blocks self-demotion regardless of ID case', async () => {
+    mock.method(User, 'findById', () => ({
+      select: async () => ({ id: account.id, role: 'admin', isActive: true, tokenVersion: 0 }),
+    }));
+    const token = jwt.sign({ id: account.id, tokenVersion: 0 }, env.jwtSecret);
+    const auth = { headers: { Authorization: 'Bearer ' + token } };
+    assert.equal((await assign({ previousRole: 'admin', role: 'owner' }, auth, account.id.toUpperCase())).status, 403);
+  });
+
+  it('updates only the expected role and revokes sessions with an audit record', async () => {
+    const update = mock.method(User, 'findOneAndUpdate', () => ({
+      select: async () => ({ ...record, role: 'admin' }),
+    }));
+    const response = await assign(promotion, authenticate());
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { user: { ...account, role: 'admin' } });
+    const args: readonly unknown[] = update.mock.calls[0].arguments;
+    assert.deepEqual(args[0], { _id: account.id, role: 'tenant' });
+    const at = (args[1] as { $push: { adminHistory: { at: Date } } }).$push.adminHistory.at;
+    assert.ok(at instanceof Date);
+    assert.deepEqual(args[1], {
+      $set: { role: 'admin' }, $inc: { tokenVersion: 1 },
+      $unset: { resetPasswordTokenHash: 1, resetPasswordExpiresAt: 1 },
+      $push: { adminHistory: {
+        action: 'roleChanged', actor: 'caller', previousRole: 'tenant', newRole: 'admin', fields: ['role'], at,
+      } },
+    });
+  });
+
+  it('rejects stale assignments', async () => {
+    mock.method(User, 'findOneAndUpdate', () => ({ select: async () => null }));
+    mock.method(User, 'exists', async () => ({ _id: account.id }));
+    assert.equal((await assign(promotion, authenticate())).status, 409);
+  });
+
+  for (const remaining of [0, 1]) {
+    it('checks another active admin in the transaction before demotion, remaining ' + remaining, async () => {
+      const session = {};
+      mock.method(User.db, 'transaction', async (run: (s: object) => Promise<unknown>) => run(session));
+      const guard = mock.method(User, 'updateOne', async () => ({ matchedCount: remaining }));
+      mock.method(User, 'exists', async () => ({ _id: account.id }));
+      const update = mock.method(User, 'findOneAndUpdate', () => ({ select: async () => record }));
+      const response = await assign({ previousRole: 'admin', role: 'tenant' }, authenticate());
+      assert.equal(response.status, remaining ? 200 : 409);
+      const args: readonly unknown[] = guard.mock.calls[0].arguments;
+      assert.deepEqual(args[0], { _id: 'caller', role: 'admin', isActive: true });
+      assert.equal(update.mock.callCount(), remaining);
+      if (remaining) {
+        const writes: readonly unknown[] = update.mock.calls[0].arguments;
+        assert.equal((writes[2] as { session: object }).session, session);
+      }
+    });
   }
 
   const input = { name: ' Taylor ', email: ' T+1@example.com ', phone: '1234567890', role: 'tenant' };
@@ -209,6 +300,7 @@ describe('Admin users API', () => {
       const args: readonly unknown[] = update.mock.calls[0].arguments;
       assert.deepEqual(args[0], {
         _id: account.id, isActive: previousStatus === 'active',
+        ...(action === 'suspend' && { role: 'tenant' }),
         suspendedAt: previousStatus === 'suspended' ? { $ne: null } : null,
       });
       const at = (args[1] as { $push: { adminHistory: { at: Date } } }).$push.adminHistory.at;
