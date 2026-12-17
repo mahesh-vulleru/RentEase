@@ -252,8 +252,19 @@ export function AgentDashboard() {
               {enquiryStatusSummary.completed}
             </p>
           </div>
-          {Boolean(data?.recentClientInteractions?.length) && (
-            <div className="relative w-full sm:w-64">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={fetchDashboard}
+              disabled={loading}
+              aria-label="Refresh enquiries"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              {loading ? 'Refreshing...' : 'Refresh'}
+            </button>
+            {Boolean(data?.recentClientInteractions?.length) && (
+              <div className="relative w-full sm:w-64">
               <input
                 type="search"
                 value={enquirySearch}
@@ -273,7 +284,8 @@ export function AgentDashboard() {
                 </button>
               )}
             </div>
-          )}
+            )}
+          </div>
         </div>
         {!data?.recentClientInteractions?.length ? (
           <p className="mt-4 text-sm text-slate-500">No recent enquiries assigned yet.</p>
