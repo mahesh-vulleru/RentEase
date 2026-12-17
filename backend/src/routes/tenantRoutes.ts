@@ -9,6 +9,7 @@ import { Payment } from '../models/Payment.js';
 import { Property } from '../models/Property.js';
 import { SavedProperty } from '../models/SavedProperty.js';
 import { TenantDocument } from '../models/TenantDocument.js';
+import { TenantMessage } from '../models/TenantMessage.js';
 import { User } from '../models/User.js';
 import { Visit } from '../models/Visit.js';
 
@@ -20,6 +21,7 @@ const ACTIVITY_CATEGORIES = ['payment', 'application', 'maintenance', 'visit'] a
 const RENEWAL_ACTIONS = ['renew', 'move_out'] as const;
 const ALLOWED_RENEWAL_TERMS = [6, 12, 24] as const;
 const DOC_CATEGORIES = ['id_proof', 'income_proof', 'reference', 'lease', 'other'] as const;
+const MESSAGE_CATEGORIES = ['lease', 'payment', 'maintenance', 'general'] as const;
 
 router.get('/dashboard', protect, authorize('tenant', 'admin'), async (req: AuthRequest, res: Response) => {
   try {
@@ -1332,6 +1334,61 @@ router.delete(
       res.json({ message: 'Document removed', id });
     } catch {
       res.status(500).json({ message: 'Unable to remove document' });
+    }
+  }
+);
+
+router.get(
+  '/messages',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const messages = await TenantMessage.find({ tenant: req.user!.id })
+        .sort({ createdAt: -1 })
+        .limit(10)
+        .lean();
+      res.json({ messages });
+    } catch {
+      res.status(500).json({ message: 'Unable to load tenant messages' });
+    }
+  }
+);
+
+router.post(
+  '/messages',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const subject = typeof req.body?.subject === 'string' ? req.body.subject.trim() : '';
+      const category = typeof req.body?.category === 'string' ? req.body.category.trim().toLowerCase() : 'general';
+      const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+
+      if (subject.length < 3 || subject.length > 120) {
+        res.status(400).json({ message: 'Subject must be 3–120 characters' });
+        return;
+      }
+      if (!MESSAGE_CATEGORIES.includes(category as (typeof MESSAGE_CATEGORIES)[number])) {
+        res.status(400).json({ message: 'Invalid message category' });
+        return;
+      }
+      if (message.length < 5 || message.length > 1000) {
+        res.status(400).json({ message: 'Message must be 5–1000 characters' });
+        return;
+      }
+
+      const created = await TenantMessage.create({
+        tenant: req.user!.id,
+        subject,
+        category,
+        message,
+        status: 'sent',
+      });
+
+      res.status(201).json({ message: 'Message sent to property team', item: created });
+    } catch {
+      res.status(500).json({ message: 'Unable to send message' });
     }
   }
 );
