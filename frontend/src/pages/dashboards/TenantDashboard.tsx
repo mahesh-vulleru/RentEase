@@ -20,6 +20,7 @@ import { StatusBadge } from '../../components/shared/StatusBadge';
 import { TenantDocumentsCard } from '../../components/tenant/TenantDocumentsCard';
 import { TenantPreferencesCard } from '../../components/tenant/TenantPreferencesCard';
 import { TenantReadinessCard } from '../../components/tenant/TenantReadinessCard';
+import { TenantSupportCard } from '../../components/tenant/TenantSupportCard';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../services/api';
 
@@ -851,6 +852,7 @@ export function TenantDashboard() {
           <TenantReadinessCard />
           <TenantPreferencesCard />
           <TenantDocumentsCard />
+          <TenantSupportCard />
         </>
       )}
     </div>
