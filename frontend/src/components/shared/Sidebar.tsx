@@ -54,6 +54,7 @@ const roleNavItems: Record<UserRole, { label: string; to: string; icon: React.Co
     { label: 'Platform Overview', to: '/dashboard/admin', icon: ShieldCheck },
     { label: 'Users', to: '/dashboard/admin/users', icon: Users },
     { label: 'Visit Bookings', to: '/dashboard/admin/bookings', icon: Calendar },
+    { label: 'Verification Queue', to: '/dashboard/admin/properties', icon: Building2 },
     { label: 'Properties', to: '/properties', icon: Building2 },
     { label: 'Leases & Billing', to: '/dashboard/admin', icon: FileText },
     { label: 'Profile', to: '/dashboard/profile', icon: UserCircle },

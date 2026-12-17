@@ -27,6 +27,7 @@ import { AgentAgreementsPage } from './pages/dashboards/AgentAgreementsPage';
 import { AdminDashboard } from './pages/dashboards/AdminDashboard';
 import { AdminUsers } from './pages/dashboards/AdminUsers';
 import { AdminBookings } from './pages/dashboards/AdminBookings';
+import { PropertyVerification } from './pages/dashboards/PropertyVerification';
 import { ProfilePage } from './pages/dashboards/ProfilePage';
 
 export default function App() {
@@ -78,6 +79,7 @@ export default function App() {
               <Route path="/dashboard/admin" element={<AdminDashboard />} />
               <Route path="/dashboard/admin/users" element={<AdminUsers />} />
               <Route path="/dashboard/admin/bookings" element={<AdminBookings />} />
+              <Route path="/dashboard/admin/properties" element={<PropertyVerification />} />
             </Route>
           </Route>
 
