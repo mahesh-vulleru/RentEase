@@ -41,6 +41,9 @@ export function TenantMaintenancePage() {
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [rescheduleId, setRescheduleId] = useState<string | null>(null);
+  const [rescheduleDate, setRescheduleDate] = useState('');
+  const [rescheduleSlot, setRescheduleSlot] = useState('10:00 AM');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -135,6 +138,26 @@ export function TenantMaintenancePage() {
       await loadData();
     } catch (err) {
       setError((err as Error).message || 'Unable to cancel property visit.');
+    }
+  };
+
+  const handleRescheduleVisit = async (id: string) => {
+    setError('');
+    setSuccess('');
+    if (!rescheduleDate) {
+      setError('Please choose a new visit date.');
+      return;
+    }
+    try {
+      await apiFetch(`/tenant/visits/${id}/reschedule`, {
+        method: 'PATCH',
+        body: JSON.stringify({ visitDate: rescheduleDate, timeSlot: rescheduleSlot }),
+      });
+      setRescheduleId(null);
+      setSuccess('Property visit rescheduled.');
+      await loadData();
+    } catch (err) {
+      setError((err as Error).message || 'Unable to reschedule property visit.');
     }
   };
 
@@ -317,29 +340,71 @@ export function TenantMaintenancePage() {
             ) : (
               <div className="mt-4 divide-y divide-slate-100 text-sm">
                 {visits.map((visit) => (
-                  <div key={visit._id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                    <div>
-                      <p className="font-semibold text-slate-900">
-                        {visit.property?.title ?? 'Property Tour'}
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        {new Date(visit.visitDate).toLocaleDateString()} · {visit.timeSlot}
-                        {visit.agent?.name ? ` · Coordinator: ${visit.agent.name}` : ''}
-                      </p>
+                  <div key={visit._id} className="space-y-2 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-slate-900">
+                          {visit.property?.title ?? 'Property Tour'}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {new Date(visit.visitDate).toLocaleDateString()} · {visit.timeSlot}
+                          {visit.agent?.name ? ` · Coordinator: ${visit.agent.name}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status={visit.status.toLowerCase()} />
+                        {(visit.status === 'Pending' || visit.status === 'Confirmed') && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRescheduleId(rescheduleId === visit._id ? null : visit._id);
+                                setRescheduleDate(visit.visitDate.slice(0, 10));
+                                setRescheduleSlot(visit.timeSlot || '10:00 AM');
+                              }}
+                              className="rounded-lg border border-indigo-200 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+                            >
+                              Reschedule
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleCancelVisit(visit._id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                              Cancel
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <StatusBadge status={visit.status.toLowerCase()} />
-                      {(visit.status === 'Pending' || visit.status === 'Confirmed') && (
+                    {rescheduleId === visit._id && (
+                      <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2.5">
+                        <input
+                          type="date"
+                          value={rescheduleDate}
+                          onChange={(e) => setRescheduleDate(e.target.value)}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                        />
+                        <select
+                          value={rescheduleSlot}
+                          onChange={(e) => setRescheduleSlot(e.target.value)}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                        >
+                          <option value="10:00 AM">10:00 AM</option>
+                          <option value="12:00 PM">12:00 PM</option>
+                          <option value="02:30 PM">02:30 PM</option>
+                          <option value="04:30 PM">04:30 PM</option>
+                        </select>
                         <button
                           type="button"
-                          onClick={() => void handleCancelVisit(visit._id)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                          onClick={() => void handleRescheduleVisit(visit._id)}
+                          className="rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-700"
                         >
-                          <XCircle className="h-3.5 w-3.5" />
-                          Cancel
+                          Save Time
                         </button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
