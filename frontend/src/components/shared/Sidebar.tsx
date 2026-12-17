@@ -1,12 +1,17 @@
 import { Link, NavLink } from 'react-router-dom';
 import {
+  Bell,
   Building2,
+  Calendar,
   CreditCard,
   FileText,
   Home,
   LayoutDashboard,
   LogOut,
+  MessageSquare,
+  Settings,
   ShieldCheck,
+  UserCircle,
   Users,
   Wrench,
 } from 'lucide-react';
@@ -27,10 +32,17 @@ const roleNavItems: Record<UserRole, { label: string; to: string; icon: React.Co
     { label: 'Payments', to: '/dashboard/owner', icon: CreditCard },
   ],
   agent: [
-    { label: 'Agent Desk', to: '/dashboard/agent', icon: LayoutDashboard },
-    { label: 'Listings', to: '/properties', icon: Building2 },
-    { label: 'Clients', to: '/dashboard/agent', icon: Users },
+    { label: 'Overview', to: '/dashboard/agent', icon: LayoutDashboard },
+    { label: 'Assigned Properties', to: '/dashboard/agent', icon: Building2 },
+    { label: 'Clients & Leads', to: '/dashboard/agent', icon: Users },
+    { label: 'Visit Schedule', to: '/dashboard/agent', icon: Calendar },
+    { label: 'Rental Agreements', to: '/dashboard/agent', icon: FileText },
+    { label: 'Payments', to: '/dashboard/agent', icon: CreditCard },
     { label: 'Maintenance', to: '/dashboard/agent', icon: Wrench },
+    { label: 'Messages', to: '/dashboard/agent', icon: MessageSquare },
+    { label: 'Notifications', to: '/dashboard/agent', icon: Bell },
+    { label: 'Profile', to: '/dashboard/agent', icon: UserCircle },
+    { label: 'Settings', to: '/dashboard/agent', icon: Settings },
   ],
   admin: [
     { label: 'Platform Overview', to: '/dashboard/admin', icon: ShieldCheck },
