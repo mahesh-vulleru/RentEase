@@ -13,9 +13,13 @@ import { ResetPasswordPage } from './pages/public/ResetPasswordPage';
 import { UnauthorizedPage } from './pages/public/UnauthorizedPage';
 import { AboutPage } from './pages/public/AboutPage';
 import { TenantDashboard } from './pages/dashboards/TenantDashboard';
+import { SavedPropertiesPage } from './pages/dashboards/SavedPropertiesPage';
+import { TenantApplicationsPage } from './pages/dashboards/TenantApplicationsPage';
+import { TenantSettingsPage } from './pages/dashboards/TenantSettingsPage';
 import { OwnerDashboard } from './pages/dashboards/OwnerDashboard';
 import { AgentDashboard } from './pages/dashboards/AgentDashboard';
 import { AdminDashboard } from './pages/dashboards/AdminDashboard';
+import { AdminUsers } from './pages/dashboards/AdminUsers';
 import { ProfilePage } from './pages/dashboards/ProfilePage';
 
 export default function App() {
@@ -38,6 +42,9 @@ export default function App() {
           <Route element={<ProtectedRoute allowedRoles={['tenant', 'admin']} />}>
             <Route element={<DashboardLayout />}>
               <Route path="/dashboard/tenant" element={<TenantDashboard />} />
+              <Route path="/dashboard/tenant/saved" element={<SavedPropertiesPage />} />
+              <Route path="/dashboard/tenant/applications" element={<TenantApplicationsPage />} />
+              <Route path="/dashboard/tenant/settings" element={<TenantSettingsPage />} />
             </Route>
           </Route>
 
@@ -56,6 +63,7 @@ export default function App() {
           <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
             <Route element={<DashboardLayout />}>
               <Route path="/dashboard/admin" element={<AdminDashboard />} />
+              <Route path="/dashboard/admin/users" element={<AdminUsers />} />
             </Route>
           </Route>
 

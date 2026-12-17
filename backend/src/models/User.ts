@@ -5,6 +5,14 @@ export type UserRole = 'tenant' | 'owner' | 'agent' | 'admin';
 
 export const USER_ROLES: readonly UserRole[] = ['tenant', 'owner', 'agent', 'admin'] as const;
 
+export interface NotificationPreferences {
+  emailUpdates: boolean;
+  applicationAlerts: boolean;
+  paymentReminders: boolean;
+  maintenanceUpdates: boolean;
+  securityAlerts: boolean;
+}
+
 export interface IUser extends Document {
   name: string;
   email: string;
@@ -14,6 +22,7 @@ export interface IUser extends Document {
   avatar?: string;
   bio?: string;
   address?: string;
+  notificationPreferences?: NotificationPreferences;
   isActive: boolean;
   tokenVersion: number;
   passwordChangedAt?: Date;
@@ -40,6 +49,13 @@ const userSchema = new Schema<IUser>(
     avatar: { type: String },
     bio: { type: String, trim: true, maxlength: 500 },
     address: { type: String, trim: true, maxlength: 200 },
+    notificationPreferences: {
+      emailUpdates: { type: Boolean, default: true },
+      applicationAlerts: { type: Boolean, default: true },
+      paymentReminders: { type: Boolean, default: true },
+      maintenanceUpdates: { type: Boolean, default: true },
+      securityAlerts: { type: Boolean, default: true },
+    },
     isActive: { type: Boolean, default: true },
     tokenVersion: { type: Number, default: 0 },
     passwordChangedAt: { type: Date },

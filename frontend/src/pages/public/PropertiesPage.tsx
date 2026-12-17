@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
 import { Property } from '../../types';
 import { apiFetch } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { PropertyCard } from '../../components/shared/PropertyCard';
 
 const sampleProperties: Property[] = [
@@ -36,8 +37,11 @@ const sampleProperties: Property[] = [
 ];
 
 export function PropertiesPage() {
+  const { user, token } = useAuth();
   const [properties, setProperties] = useState<Property[]>(sampleProperties);
+  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
   const [cityQuery, setCityQuery] = useState('');
+  const [saveError, setSaveError] = useState('');
 
   useEffect(() => {
     apiFetch<{ properties: Property[] }>('/properties')
@@ -48,6 +52,43 @@ export function PropertiesPage() {
         // Keep sample properties when backend/DB is offline
       });
   }, []);
+
+  useEffect(() => {
+    if (!token || !user || (user.role !== 'tenant' && user.role !== 'admin')) {
+      setSavedIds(new Set());
+      return;
+    }
+    apiFetch<{ savedProperties: { property: Property }[] }>('/tenant/saved-properties')
+      .then((res) => {
+        setSavedIds(new Set((res.savedProperties ?? []).map((item) => item.property._id)));
+      })
+      .catch(() => undefined);
+  }, [token, user]);
+
+  const handleToggleSave = async (propertyId: string) => {
+    setSaveError('');
+    const alreadySaved = savedIds.has(propertyId);
+    try {
+      if (alreadySaved) {
+        await apiFetch(`/tenant/saved-properties/${propertyId}`, { method: 'DELETE' });
+        setSavedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(propertyId);
+          return next;
+        });
+      } else {
+        await apiFetch('/tenant/saved-properties', {
+          method: 'POST',
+          body: JSON.stringify({ propertyId }),
+        });
+        setSavedIds((prev) => new Set(prev).add(propertyId));
+      }
+    } catch (err) {
+      setSaveError((err as Error).message || 'Unable to update saved properties.');
+    }
+  };
+
+  const canSave = Boolean(token && user && (user.role === 'tenant' || user.role === 'admin'));
 
   const filtered = properties.filter((p) =>
     p.address.city.toLowerCase().includes(cityQuery.toLowerCase()) ||
@@ -74,9 +115,20 @@ export function PropertiesPage() {
         </div>
       </div>
 
+      {saveError && (
+        <div role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+          {saveError}
+        </div>
+      )}
+
       <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {filtered.map((property) => (
-          <PropertyCard key={property._id} property={property} />
+          <PropertyCard
+            key={property._id}
+            property={property}
+            isSaved={savedIds.has(property._id)}
+            onToggleSave={canSave ? (id) => void handleToggleSave(id) : undefined}
+          />
         ))}
       </div>
     </div>
