@@ -24,12 +24,14 @@ const roleNavItems: Record<UserRole, { label: string; to: string; icon: React.Co
     { label: 'Browse Properties', to: '/properties', icon: Home },
     { label: 'Rent Payments', to: '/dashboard/tenant', icon: CreditCard },
     { label: 'Maintenance', to: '/dashboard/tenant', icon: Wrench },
+    { label: 'Profile', to: '/dashboard/profile', icon: UserCircle },
   ],
   owner: [
     { label: 'Portfolio', to: '/dashboard/owner', icon: LayoutDashboard },
     { label: 'My Properties', to: '/dashboard/owner', icon: Building2 },
     { label: 'Leases', to: '/dashboard/owner', icon: FileText },
     { label: 'Payments', to: '/dashboard/owner', icon: CreditCard },
+    { label: 'Profile', to: '/dashboard/profile', icon: UserCircle },
   ],
   agent: [
     { label: 'Overview', to: '/dashboard/agent', icon: LayoutDashboard },
@@ -41,7 +43,7 @@ const roleNavItems: Record<UserRole, { label: string; to: string; icon: React.Co
     { label: 'Maintenance', to: '/dashboard/agent', icon: Wrench },
     { label: 'Messages', to: '/dashboard/agent', icon: MessageSquare },
     { label: 'Notifications', to: '/dashboard/agent', icon: Bell },
-    { label: 'Profile', to: '/dashboard/agent', icon: UserCircle },
+    { label: 'Profile', to: '/dashboard/profile', icon: UserCircle },
     { label: 'Settings', to: '/dashboard/agent', icon: Settings },
   ],
   admin: [
@@ -49,6 +51,7 @@ const roleNavItems: Record<UserRole, { label: string; to: string; icon: React.Co
     { label: 'Users', to: '/dashboard/admin', icon: Users },
     { label: 'Properties', to: '/properties', icon: Building2 },
     { label: 'Leases & Billing', to: '/dashboard/admin', icon: FileText },
+    { label: 'Profile', to: '/dashboard/profile', icon: UserCircle },
   ],
 };
 
