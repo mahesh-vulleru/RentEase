@@ -60,8 +60,13 @@ export function OwnerPropertyForm({ onSuccess }: OwnerPropertyFormProps) {
 
     const errors: string[] = [];
     const nextItems: { key: string; url: string }[] = [];
+    const maxPreviewImages = 5;
 
     for (const file of files) {
+      if (previews.length + nextItems.length >= maxPreviewImages) {
+        errors.push(`Maximum of ${maxPreviewImages} images allowed.`);
+        break;
+      }
       if (!ALLOWED_IMAGE_TYPES.includes(file.type as (typeof ALLOWED_IMAGE_TYPES)[number])) {
         errors.push(`${file.name}: unsupported format (JPEG, JPG, PNG, WEBP only).`);
         continue;
@@ -485,10 +490,14 @@ export function OwnerPropertyForm({ onSuccess }: OwnerPropertyFormProps) {
             id="property-image-preview"
             type="file"
             multiple
+            disabled={previews.length >= 5}
             accept="image/jpeg,image/png,image/webp"
             onChange={handlePreviewChange}
-            className="mt-1 block w-full text-sm text-slate-600 file:mr-3 file:rounded-lg file:border file:border-slate-300 file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-slate-700 hover:file:bg-slate-50"
+            className="mt-1 block w-full text-sm text-slate-600 file:mr-3 file:rounded-lg file:border file:border-slate-300 file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-slate-700 hover:file:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           />
+          {previews.length >= 5 && !previewError && (
+            <p className="mt-1 text-xs text-amber-600">Maximum of 5 images reached.</p>
+          )}
           {previewError && (
             <p role="alert" className="mt-1 text-xs text-red-600">
               {previewError}
