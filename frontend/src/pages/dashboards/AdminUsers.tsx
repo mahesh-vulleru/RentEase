@@ -5,6 +5,7 @@ import { apiFetch } from '../../services/api';
 import type { User } from '../../types';
 
 type Account = User & { isActive: boolean; suspendedAt?: string };
+type Roles = { roles: User['role'][]; permissions: Record<User['role'], string[]> };
 function accountStatus(user: Account) {
   return user.isActive ? 'active' : user.suspendedAt ? 'suspended' : 'inactive';
 }
@@ -38,10 +39,39 @@ function useAdminData<T>(path: string | null) {
   return { data, feedback, refresh: () => setAttempt(n => n + 1) };
 }
 
-function UserDetails({ id, close, saved }: { id: string; close: () => void; saved: (created: boolean, message?: string) => void }) {
+function PermissionMatrix({ access }: { access: Roles }) {
+  const permissions = [...new Set(access.roles.flatMap(role => access.permissions[role]))].sort();
+  return (
+    <div className="mt-4 overflow-x-auto">
+      <table className="w-full text-center text-sm">
+        <thead><tr className="bg-slate-50">
+          <th scope="col" className="p-3 text-left">Permission</th>
+          {access.roles.map(role => <th scope="col" key={role} className="p-3 capitalize">{role}</th>)}
+        </tr></thead>
+        <tbody className="divide-y divide-slate-100">
+          {permissions.map(permission => (
+            <tr key={permission}>
+              <th scope="row" className="p-2 text-left font-medium capitalize">{permission.replace(':', ' / ').replace(/_/g, ' ')}</th>
+              {access.roles.map(role => (
+                <td key={role}>{access.permissions[role].includes(permission)
+                  ? <span className="text-emerald-700">Yes</span> : <span className="text-slate-500">No</span>}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function UserDetails({ id, close, saved, access }: {
+  id: string; close: () => void; saved: (created: boolean, message?: string) => void; access?: Roles;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { user: admin } = useAuth();
   const [suspending, setSuspending] = useState(false);
+  const [newRole, setNewRole] = useState('');
+  const [confirmingRole, setConfirmingRole] = useState(false);
   const [reason, setReason] = useState('');
   const creating = id === 'new';
   const [editing, setEditing] = useState(creating);
@@ -49,6 +79,20 @@ function UserDetails({ id, close, saved }: { id: string; close: () => void; save
   const [error, setError] = useState('');
   const { data, feedback } = useAdminData<{ user: Account }>(creating ? null : '/admin/users/' + id);
   const user = data?.user;
+  async function changeRole() {
+    if (!user || !newRole || saving) return;
+    setError('');
+    setSaving(true);
+    try {
+      await apiFetch('/admin/users/' + id + '/role', {
+        method: 'PATCH', body: JSON.stringify({ previousRole: user.role, role: newRole }),
+      });
+      saved(false, user.name + ' now has the ' + newRole + ' role.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update role.');
+      setSaving(false);
+    }
+  }
   async function updateStatus(action: 'activate' | 'suspend' | 'restore') {
     if (saving || (action === 'suspend' && !reason.trim())) return;
     setSaving(true);
@@ -141,7 +185,19 @@ function UserDetails({ id, close, saved }: { id: string; close: () => void; save
           <dt>Phone</dt><dd>{user.phone || 'Unavailable'}</dd>
           <dt>Last login</dt><dd>{user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString() : 'Unavailable'}</dd>
         </dl>
-        {suspending ? (
+        {confirmingRole ? (
+          <div className="mt-5 space-y-3 text-sm">
+            <h3 className="font-semibold">Change {user.name}’s role from {user.role} to {newRole}?</h3>
+            <p>This signs the user out and invalidates password reset links.</p>
+            {newRole === 'admin' && <p className="text-amber-800">This grants full administrator access, including permission to manage other users.</p>}
+            <div className="flex gap-2">
+              <button className={control} disabled={saving} onClick={() => { setConfirmingRole(false); setError(''); }}>Cancel</button>
+              <button className="rounded-lg bg-indigo-600 px-3 py-2 text-white disabled:opacity-50" disabled={saving} onClick={changeRole}>
+                {saving ? 'Saving...' : 'Confirm role change'}
+              </button>
+            </div>
+          </div>
+        ) : suspending ? (
           <div className="mt-5 space-y-3 text-sm">
             <p>This will revoke current sessions and block sign-in until access is restored.</p>
             <label className="grid gap-1">Suspension reason (required)
@@ -159,6 +215,17 @@ function UserDetails({ id, close, saved }: { id: string; close: () => void; save
           </div>
         ) : (
           <div className="mt-5 flex flex-wrap gap-2">
+            {access && admin?.id !== user.id && (
+              <div className="flex w-full flex-wrap gap-2 border-t border-slate-200 py-3">
+                <select aria-label="New role" className={control + ' flex-1 capitalize'} disabled={saving}
+                  value={newRole} onChange={event => setNewRole(event.target.value)}>
+                  <option value="">Select new role</option>
+                  {access.roles.filter(role => role !== user.role).map(role => <option key={role} value={role}>{role}</option>)}
+                </select>
+                <button className={control + ' text-indigo-700'} disabled={!newRole || saving}
+                  onClick={() => { setError(''); setConfirmingRole(true); }}>Change role</button>
+              </div>
+            )}
             <button className={control} disabled={saving} onClick={() => { setError(''); setEditing(true); }}>Edit user</button>
             {user.isActive ? (
               admin?.id !== user.id && <button className={control + ' text-red-700'}
@@ -179,6 +246,7 @@ function UserDetails({ id, close, saved }: { id: string; close: () => void; save
 }
 
 export function AdminUsers() {
+  const { data: access, feedback: roleFeedback } = useAdminData<Roles>('/admin/users/roles');
   const [selected, setSelected] = useState('');
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState('');
@@ -196,6 +264,11 @@ export function AdminUsers() {
           onClick={() => { setNotice(''); setSelected('new'); }}>Add User</button>
       </div>
       {notice && <p role="status" className="text-emerald-700">{notice}</p>}
+      <details className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <summary className="cursor-pointer text-base font-semibold">Role and Permission Management</summary>
+        <p className="mt-2 text-slate-600">Select View in the directory to change a user’s role. The matrix shows the permissions assigned to each role.</p>
+        {access ? <PermissionMatrix access={access} /> : roleFeedback}
+      </details>
       <form className="flex flex-wrap gap-3" onSubmit={event => {
         event.preventDefault();
         const params = new URLSearchParams();
@@ -261,7 +334,7 @@ export function AdminUsers() {
           </>
         )}
       </section>
-      {selected && <UserDetails id={selected} close={() => setSelected('')} saved={(created, message) => {
+      {selected && <UserDetails id={selected} access={access} close={() => setSelected('')} saved={(created, message) => {
         setSelected('');
         setNotice(message ?? (created ? 'User created. Password setup is pending email delivery.' : 'User details updated.'));
         if (created) setPage(1);

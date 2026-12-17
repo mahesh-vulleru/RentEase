@@ -1,12 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import { Router, type Response } from 'express';
-import { isObjectIdOrHexString } from 'mongoose';
-import { authorize, protect, type AuthRequest } from '../middleware/auth.js';
+import { isObjectIdOrHexString, type ClientSession } from 'mongoose';
+import { authorize, protect, requirePermission, type AuthRequest } from '../middleware/auth.js';
+import { ROLE_PERMISSIONS } from '../utils/permissions.js';
 import { isValidEmail } from '../utils/auth.js';
 import { User, USER_ROLES, type IUser } from '../models/User.js';
 
 const router = Router();
-router.use(protect, authorize('admin'));
+router.use(protect, authorize('admin'), requirePermission('users:manage'));
 
 const fields = 'name email role isActive createdAt +suspendedAt';
 
@@ -46,6 +47,73 @@ router.get('/', async (req, res) => {
     res.json({ users: users.map(summary), page, limit, total, totalPages: Math.ceil(total / limit) });
   } catch {
     res.status(500).json({ message: 'Unable to load users.' });
+  }
+});
+
+router.get('/roles', (_req, res) => {
+  res.json({ roles: USER_ROLES, permissions: ROLE_PERMISSIONS });
+});
+
+// Write-lock the other active admin (the actor) so simultaneous removals
+// cannot both succeed using stale authorization checks.
+async function withAdminGuard<T>(
+  removingAdmin: boolean, actor: string, write: (session?: ClientSession) => Promise<T>
+) {
+  if (!removingAdmin) return write();
+  return User.db.transaction(async session => {
+    const guard = await User.updateOne(
+      { _id: actor, role: 'admin', isActive: true },
+      { $inc: { __v: 1 } },
+      { session, timestamps: false }
+    );
+    if (!guard.matchedCount) return null;
+    return write(session);
+  });
+}
+
+router.patch('/:id/role', async (req: AuthRequest, res) => {
+  const id = String(req.params.id).toLowerCase();
+  const actor = req.user!.id;
+  const { role, previousRole } = req.body ?? {};
+  if (!isObjectIdOrHexString(id) || !USER_ROLES.includes(role) || !USER_ROLES.includes(previousRole) ||
+      Object.keys(req.body).some(key => key !== 'role' && key !== 'previousRole')) {
+    res.status(400).json({ message: 'Provide a valid user ID, current role and new role.' });
+    return;
+  }
+  if (actor.toLowerCase() === id) {
+    res.status(403).json({ message: 'You cannot change your own role.' });
+    return;
+  }
+  if (role === previousRole) {
+    res.status(400).json({ message: 'Choose a different role.' });
+    return;
+  }
+  try {
+    const user = await withAdminGuard(previousRole === 'admin', actor, async session =>
+      User.findOneAndUpdate(
+        { _id: id, role: previousRole },
+        {
+          $set: { role },
+          $inc: { tokenVersion: 1 },
+          $unset: { resetPasswordTokenHash: 1, resetPasswordExpiresAt: 1 },
+          $push: { adminHistory: {
+            action: 'roleChanged', actor, previousRole, newRole: role, fields: ['role'], at: new Date(),
+          } },
+        },
+        { new: true, runValidators: true, session }
+      ).select(fields)
+    );
+    if (!user) {
+      if (!await User.exists({ _id: id })) {
+        res.status(404).json({ message: 'User not found.' });
+        return;
+      }
+      res.status(409).json({ message: 'Role changed or no other active administrator remains. Refresh and try again.' });
+      return;
+    }
+    res.json({ user: summary(user) });
+  } catch {
+    res.status(500).json({ message: 'Unable to update the role safely.' });
   }
 });
 
@@ -188,16 +256,24 @@ router.patch('/:id/status', async (req: AuthRequest, res) => {
   };
   try {
     // Match the source state in the same write as session revocation and the audit entry.
-    const user = await User.findOneAndUpdate(
-      { _id: id, isActive: suspending, suspendedAt: action === 'restore' ? { $ne: null } : null },
-      {
-        $set: { isActive: !suspending, ...(suspending && { suspendedAt: at }) },
-        $unset: { resetPasswordTokenHash: 1, resetPasswordExpiresAt: 1, ...(!suspending && { suspendedAt: 1 }) },
-        $inc: { tokenVersion: 1 },
-        $push: { adminHistory: entry },
-      },
-      { new: true, runValidators: true }
-    ).select(fields);
+    const target = suspending ? await User.findById(id).select('role') : null;
+    if (suspending && !target) {
+      res.status(404).json({ message: 'User not found.' });
+      return;
+    }
+    const user = await withAdminGuard(target?.role === 'admin', req.user!.id, async session =>
+      User.findOneAndUpdate(
+        { _id: id, ...(target && { role: target.role }),
+          isActive: suspending, suspendedAt: action === 'restore' ? { $ne: null } : null },
+        {
+          $set: { isActive: !suspending, ...(suspending && { suspendedAt: at }) },
+          $unset: { resetPasswordTokenHash: 1, resetPasswordExpiresAt: 1, ...(!suspending && { suspendedAt: 1 }) },
+          $inc: { tokenVersion: 1 },
+          $push: { adminHistory: entry },
+        },
+        { new: true, runValidators: true, session }
+      ).select(fields)
+    );
     if (!user) {
       if (!await User.exists({ _id: id })) {
         res.status(404).json({ message: 'User not found.' });
