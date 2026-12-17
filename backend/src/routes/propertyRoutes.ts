@@ -6,6 +6,34 @@ import { validateCreateProperty, validateUpdateProperty } from '../utils/propert
 
 const router = Router();
 
+function containsProtectedFields(body: unknown) {
+  return !body || typeof body !== 'object' || Array.isArray(body) ||
+    Object.keys(body).some(key => key.startsWith('$') || key.includes('.') || key === 'reports' || key === 'reportHold');
+}
+
+router.post('/:id/reports', protect, async (req: AuthRequest, res) => {
+  const { reason } = req.body ?? {};
+  if (!isValidObjectId(req.params.id) || typeof reason !== 'string' || !reason.trim() || reason.length > 1000) {
+    res.status(400).json({ message: 'Provide a valid listing and a reason of up to 1,000 characters.' });
+    return;
+  }
+  try {
+    const reporter = req.user!.id;
+    const result = await Property.updateOne({
+      _id: req.params.id, reportHold: null, status: { $ne: 'archived' },
+      reports: { $not: { $elemMatch: { reporter, status: { $in: ['pending', 'reviewed'] } } } },
+    }, { $push: { reports: { reporter, reason: reason.trim(), status: 'pending', reportedAt: new Date() } } },
+    { runValidators: true });
+    if (!result.matchedCount) {
+      res.status(409).json({ message: 'Listing unavailable or already reported by you.' });
+      return;
+    }
+    res.status(201).json({ message: 'Report submitted.' });
+  } catch {
+    res.status(500).json({ message: 'Unable to submit report.' });
+  }
+});
+
 function isValidObjectId(id: string | string[]): boolean {
   return typeof id === 'string' && mongoose.Types.ObjectId.isValid(id);
 }
@@ -20,7 +48,7 @@ router.get('/', async (req, res: Response) => {
   try {
     const { city, type, status, minPrice, maxPrice, minRent, maxRent, bedrooms, isAvailable, owner, search } =
       req.query;
-    const filter: Record<string, unknown> = {};
+    const filter: Record<string, unknown> = { reportHold: null };
 
     if (city) filter['address.city'] = new RegExp(String(city), 'i');
     if (type) filter.type = String(type);
@@ -61,7 +89,7 @@ router.get('/:id', async (req, res: Response) => {
       return;
     }
 
-    const property = await Property.findById(req.params.id)
+    const property = await Property.findOne({ _id: req.params.id, reportHold: null })
       .populate('owner', 'name email phone')
       .populate('agent', 'name email phone');
 
@@ -77,6 +105,10 @@ router.get('/:id', async (req, res: Response) => {
 
 router.post('/', protect, authorize('owner', 'agent', 'admin'), async (req: AuthRequest, res: Response) => {
   try {
+    if (containsProtectedFields(req.body)) {
+      res.status(400).json({ message: 'Invalid listing fields.' });
+      return;
+    }
     const validation = validateCreateProperty(req.body as Record<string, unknown>);
     if (!validation.valid) {
       res.status(400).json({ message: validation.errors.join('; '), errors: validation.errors });
@@ -113,6 +145,10 @@ router.put('/:id', protect, authorize('owner', 'agent', 'admin'), async (req: Au
       return;
     }
 
+    if (containsProtectedFields(req.body)) {
+      res.status(400).json({ message: 'Invalid listing fields.' });
+      return;
+    }
     const validation = validateUpdateProperty(req.body as Record<string, unknown>);
     if (!validation.valid) {
       res.status(400).json({ message: validation.errors.join('; '), errors: validation.errors });
@@ -128,6 +164,10 @@ router.put('/:id', protect, authorize('owner', 'agent', 'admin'), async (req: Au
       new: true,
       runValidators: true,
     });
+    if (!property) {
+      res.status(409).json({ message: 'Listing unavailable for editing.' });
+      return;
+    }
 
     res.json({ property });
   } catch (error) {
@@ -189,7 +229,11 @@ router.delete('/:id', protect, authorize('owner', 'admin'), async (req: AuthRequ
       return;
     }
 
-    await Property.findByIdAndDelete(req.params.id);
+    const deleted = await Property.findByIdAndDelete(req.params.id);
+    if (!deleted) {
+      res.status(409).json({ message: 'Reported listings can only be archived.' });
+      return;
+    }
     res.json({ message: 'Property deleted' });
   } catch (error) {
     res.status(500).json({ message: (error as Error).message });

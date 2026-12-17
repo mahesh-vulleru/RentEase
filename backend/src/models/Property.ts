@@ -2,6 +2,24 @@ import mongoose, { Document, Schema, Types } from 'mongoose';
 
 export type PropertyType = 'apartment' | 'house' | 'villa' | 'studio' | 'commercial';
 export type PropertyStatus = 'available' | 'rented' | 'maintenance' | 'pending_approval' | 'archived';
+export const REPORT_STATUSES = ['pending', 'reviewed', 'resolved'] as const;
+export const REPORT_ACTIONS = ['review', 'resolve', 'dismiss', 'hide', 'restore'] as const;
+type ReportStatus = typeof REPORT_STATUSES[number];
+interface PropertyReport {
+  _id: Types.ObjectId;
+  reporter: Types.ObjectId;
+  reason: string;
+  reportedAt: Date;
+  status: ReportStatus;
+  history: {
+    actor: Types.ObjectId;
+    action: typeof REPORT_ACTIONS[number];
+    previousStatus: ReportStatus;
+    status: ReportStatus;
+    reason?: string;
+    at: Date;
+  }[];
+}
 
 export interface IPropertyAddress {
   street: string;
@@ -40,6 +58,8 @@ export interface IProperty extends Document {
   agent?: Types.ObjectId;
   status: PropertyStatus;
   featured: boolean;
+  reports?: PropertyReport[];
+  reportHold?: { report: Types.ObjectId; status: PropertyStatus; isAvailable: boolean };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -122,6 +142,33 @@ const propertySchema = new Schema<IProperty>(
       default: 'available',
     },
     featured: { type: Boolean, default: false },
+    reports: {
+      select: false, default: undefined,
+      type: [{
+        reporter: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+        reason: { type: String, trim: true, maxlength: 1000, required: true },
+        reportedAt: { type: Date, default: Date.now },
+        status: { type: String, enum: REPORT_STATUSES, default: 'pending' },
+        history: [{
+          _id: false,
+          actor: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+          action: { type: String, enum: REPORT_ACTIONS, required: true },
+          previousStatus: { type: String, enum: REPORT_STATUSES, required: true },
+          status: { type: String, enum: REPORT_STATUSES, required: true },
+          reason: { type: String, trim: true, maxlength: 1000 },
+          at: { type: Date, required: true },
+        }],
+      }],
+    },
+    reportHold: {
+      select: false, default: undefined,
+      type: {
+        _id: false,
+        report: { type: Schema.Types.ObjectId, required: true },
+        status: { type: String, enum: PROPERTY_STATUSES, required: true },
+        isAvailable: { type: Boolean, required: true },
+      },
+    },
   },
   { timestamps: true }
 );
@@ -134,6 +181,14 @@ propertySchema.pre('validate', function (next) {
     this.price = this.monthlyRent;
   }
   next();
+});
+
+// Regular listing edits must not undo a moderation hold or erase report history.
+propertySchema.pre('findOneAndUpdate', function () {
+  this.where({ reportHold: null });
+});
+propertySchema.pre('findOneAndDelete', function () {
+  this.where({ 'reports.0': { $exists: false } });
 });
 
 export const Property = mongoose.model<IProperty>('Property', propertySchema);
