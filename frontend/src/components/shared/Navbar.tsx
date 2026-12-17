@@ -33,11 +33,17 @@ export function Navbar() {
           <NavLink
             to="/about"
             className={({ isActive }) =>
-              `text-sm font-medium ${isActive ? 'text-indigo-600' : 'text-slate-600 hover:text-slate-900'}`
+              `text-sm font-medium ${isActive ? 'text-teal-600' : 'text-slate-600 hover:text-slate-900'}`
             }
           >
             About
           </NavLink>
+          <a
+            href="#contact"
+            className="text-sm font-medium text-slate-600 hover:text-slate-900"
+          >
+            Contact
+          </a>
         </nav>
 
         <div className="flex items-center gap-3">

@@ -5,6 +5,7 @@ import { Property } from '../../types';
 import { apiFetch } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { StatusBadge } from '../../components/shared/StatusBadge';
+import { PropertyReviewsSection } from '../../components/tenant/PropertyReviewsSection';
 
 export function PropertyDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -147,6 +148,8 @@ export function PropertyDetailPage() {
           </div>
         )}
       </div>
+
+      <PropertyReviewsSection propertyId={property._id} />
     </div>
   );
 }

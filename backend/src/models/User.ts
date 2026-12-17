@@ -40,6 +40,16 @@ export interface IUser extends Document {
   }[];
   isActive: boolean;
   suspendedAt?: Date;
+  verificationStatus?: 'pending' | 'verified' | 'rejected';
+  verificationSubmittedAt?: Date;
+  verificationDocuments?: { contentType: string; data: Buffer }[];
+  verificationReviews?: {
+    reviewer: mongoose.Types.ObjectId;
+    decision: 'verified' | 'rejected';
+    reason?: string;
+    submittedAt: Date;
+    reviewedAt: Date;
+  }[];
   tokenVersion: number;
   passwordChangedAt?: Date;
   lastLoginAt?: Date;
@@ -102,6 +112,27 @@ const userSchema = new Schema<IUser>(
     ],
     isActive: { type: Boolean, default: true },
     suspendedAt: { type: Date, select: false },
+    verificationStatus: { type: String, enum: ['pending', 'verified', 'rejected'], select: false },
+    verificationSubmittedAt: { type: Date, select: false },
+    verificationDocuments: {
+      select: false, default: undefined,
+      type: [{
+        _id: false,
+        contentType: { type: String, enum: ['image/jpeg', 'image/png', 'application/pdf'], required: true },
+        data: { type: Buffer, required: true },
+      }],
+    },
+    verificationReviews: {
+      select: false, default: undefined,
+      type: [{
+        _id: false,
+        reviewer: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+        decision: { type: String, enum: ['verified', 'rejected'], required: true },
+        reason: { type: String, maxlength: 1000 },
+        submittedAt: { type: Date, required: true },
+        reviewedAt: { type: Date, required: true },
+      }],
+    },
     tokenVersion: { type: Number, default: 0 },
     passwordChangedAt: { type: Date },
     lastLoginAt: { type: Date },

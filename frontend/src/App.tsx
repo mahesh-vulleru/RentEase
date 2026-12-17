@@ -19,6 +19,7 @@ import { TenantMaintenancePage } from './pages/dashboards/TenantMaintenancePage'
 import { TenantPaymentsPage } from './pages/dashboards/TenantPaymentsPage';
 import { TenantSettingsPage } from './pages/dashboards/TenantSettingsPage';
 import { OwnerDashboard } from './pages/dashboards/OwnerDashboard';
+import { OwnerPropertiesPage } from './pages/dashboards/OwnerPropertiesPage';
 import { AgentDashboard } from './pages/dashboards/AgentDashboard';
 import { AgentPropertiesPage } from './pages/dashboards/AgentPropertiesPage';
 import { AgentLeadsPage } from './pages/dashboards/AgentLeadsPage';
@@ -29,6 +30,7 @@ import { AdminDashboard } from './pages/dashboards/AdminDashboard';
 import { AdminUsers } from './pages/dashboards/AdminUsers';
 import { AdminBookings } from './pages/dashboards/AdminBookings';
 import { PropertyVerification } from './pages/dashboards/PropertyVerification';
+import { OwnerVerification } from './pages/dashboards/OwnerVerification';
 import { ProfilePage } from './pages/dashboards/ProfilePage';
 import { PlaceholderPage } from './pages/dashboards/PlaceholderPage';
 
@@ -68,7 +70,7 @@ export default function App() {
           <Route element={<ProtectedRoute allowedRoles={['owner', 'admin']} />}>
             <Route element={<DashboardLayout />}>
               <Route path="/dashboard/owner" element={<OwnerDashboard />} />
-              <Route path="/dashboard/owner/properties" element={<PlaceholderPage title="My Properties" />} />
+              <Route path="/dashboard/owner/properties" element={<OwnerPropertiesPage />} />
               <Route path="/dashboard/owner/properties/new" element={<PlaceholderPage title="Add Property" />} />
               <Route path="/dashboard/owner/tenants" element={<PlaceholderPage title="Tenants" />} />
               <Route path="/dashboard/owner/bookings" element={<PlaceholderPage title="Bookings & Enquiries" />} />
@@ -103,6 +105,7 @@ export default function App() {
               <Route path="/dashboard/admin/users" element={<AdminUsers />} />
               <Route path="/dashboard/admin/bookings" element={<AdminBookings />} />
               <Route path="/dashboard/admin/properties" element={<PropertyVerification />} />
+              <Route path="/dashboard/admin/owner-verifications" element={<OwnerVerification />} />
               <Route path="/dashboard/admin/enquiries" element={<PlaceholderPage title="Enquiries" />} />
               <Route path="/dashboard/admin/agreements" element={<PlaceholderPage title="Rental Agreements" />} />
               <Route path="/dashboard/admin/payments" element={<PlaceholderPage title="Payments" />} />
