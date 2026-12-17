@@ -106,7 +106,12 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
       {isUploading && (
         <div className="space-y-1">
           <div className="flex items-center justify-between text-xs text-slate-600">
-            <span>Uploading images...</span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                Uploading
+              </span>
+              <span>Uploading images...</span>
+            </span>
             {uploadProgress !== null && <span>{uploadProgress}%</span>}
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
@@ -127,7 +132,14 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
 
       {error && (
         <div role="alert" className="flex items-center justify-between gap-2 text-xs text-red-600">
-          <span>{error}</span>
+          <span className="inline-flex items-center gap-1.5">
+            {failedFiles.length > 0 && (
+              <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-700">
+                Failed
+              </span>
+            )}
+            <span>{error}</span>
+          </span>
           {failedFiles.length > 0 && !isUploading && (
             <button
               type="button"
@@ -159,6 +171,9 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
                   Cover
                 </span>
               )}
+              <span className="absolute right-1.5 top-1.5 rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                Uploaded
+              </span>
 
               <div className="flex items-center justify-between gap-1 border-t border-slate-200 bg-white px-1.5 py-1">
                 <div className="flex items-center gap-1">
