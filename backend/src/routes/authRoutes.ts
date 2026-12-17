@@ -138,12 +138,26 @@ router.post('/register', async (req, res: Response) => {
 
 router.post('/login', async (req, res: Response) => {
   try {
-    const { email, password } = req.body as { email: string; password: string };
-    const user = await User.findOne({ email }).select('+password');
-    if (!user || !(await user.comparePassword(password))) {
+    const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!rawEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+      res.status(400).json({ message: 'Please enter a valid email address' });
+      return;
+    }
+
+    if (!password) {
+      res.status(400).json({ message: 'Password is required' });
+      return;
+    }
+
+    const user = await User.findOne({ email: rawEmail }).select('+password');
+    if (!user || !user.isActive || !(await user.comparePassword(password))) {
       res.status(401).json({ message: 'Invalid email or password' });
       return;
     }
+
+    await User.updateOne({ _id: user.id }, { $set: { lastLoginAt: new Date() } }).catch(() => undefined);
 
     const token = signToken(user.id);
     res.json({
@@ -154,10 +168,22 @@ router.post('/login', async (req, res: Response) => {
         email: user.email,
         role: user.role,
         phone: user.phone,
+        avatar: user.avatar,
       },
     });
-  } catch (error) {
-    res.status(500).json({ message: (error as Error).message });
+  } catch {
+    res.status(500).json({ message: 'Unable to sign in right now' });
+  }
+});
+
+router.post('/logout', protect, async (req: AuthRequest, res: Response) => {
+  try {
+    if (req.body?.allDevices && req.user?.id) {
+      await User.updateOne({ _id: req.user.id }, { $inc: { tokenVersion: 1 } }).catch(() => undefined);
+    }
+    res.json({ message: 'Logged out successfully' });
+  } catch {
+    res.status(500).json({ message: 'Unable to log out right now' });
   }
 });
 
