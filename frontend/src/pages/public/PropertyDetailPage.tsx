@@ -94,19 +94,29 @@ export function PropertyDetailPage() {
           <div className="flex flex-col items-end gap-2">
             <div className="text-2xl font-bold text-indigo-600">${property.price.toLocaleString()}/mo</div>
             {canSave && (
-              <button
-                type="button"
-                disabled={savingFav}
-                onClick={() => void handleToggleSave()}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                  isSaved
-                    ? 'border-rose-200 bg-rose-50 text-rose-600'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <Heart className={`h-3.5 w-3.5 ${isSaved ? 'fill-current' : ''}`} />
-                {isSaved ? 'Saved to Favourites' : 'Save Property'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={savingFav}
+                  onClick={() => void handleToggleSave()}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                    isSaved
+                      ? 'border-rose-200 bg-rose-50 text-rose-600'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <Heart className={`h-3.5 w-3.5 ${isSaved ? 'fill-current' : ''}`} />
+                  {isSaved ? 'Saved to Favourites' : 'Save Property'}
+                </button>
+                {property.status === 'available' && (
+                  <Link
+                    to={`/dashboard/tenant/applications?propertyId=${property._id}`}
+                    className="inline-flex items-center rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                  >
+                    Apply to Rent
+                  </Link>
+                )}
+              </div>
             )}
             {saveMessage && <p className="text-xs text-rose-600">{saveMessage}</p>}
           </div>

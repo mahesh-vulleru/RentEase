@@ -14,6 +14,7 @@ import { UnauthorizedPage } from './pages/public/UnauthorizedPage';
 import { AboutPage } from './pages/public/AboutPage';
 import { TenantDashboard } from './pages/dashboards/TenantDashboard';
 import { SavedPropertiesPage } from './pages/dashboards/SavedPropertiesPage';
+import { TenantApplicationsPage } from './pages/dashboards/TenantApplicationsPage';
 import { OwnerDashboard } from './pages/dashboards/OwnerDashboard';
 import { AgentDashboard } from './pages/dashboards/AgentDashboard';
 import { AdminDashboard } from './pages/dashboards/AdminDashboard';
@@ -40,6 +41,7 @@ export default function App() {
             <Route element={<DashboardLayout />}>
               <Route path="/dashboard/tenant" element={<TenantDashboard />} />
               <Route path="/dashboard/tenant/saved" element={<SavedPropertiesPage />} />
+              <Route path="/dashboard/tenant/applications" element={<TenantApplicationsPage />} />
             </Route>
           </Route>
 
