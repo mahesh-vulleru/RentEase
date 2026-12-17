@@ -3,6 +3,7 @@ import mongoose, { Document, Schema, Types } from 'mongoose';
 export type VisitStatus = 'Pending' | 'Confirmed' | 'Cancelled' | 'Completed';
 
 export interface IVisitHistoryEntry {
+  previousStatus?: VisitStatus;
   status: VisitStatus;
   changedBy: Types.ObjectId;
   changedAt: Date;
@@ -41,6 +42,7 @@ const visitSchema = new Schema<IVisit>(
     notes: { type: String, trim: true },
     history: [
       {
+        previousStatus: { type: String, enum: ['Pending', 'Confirmed', 'Cancelled', 'Completed'] },
         status: { type: String, enum: ['Pending', 'Confirmed', 'Cancelled', 'Completed'], required: true },
         changedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
         changedAt: { type: Date, default: Date.now },
@@ -49,6 +51,12 @@ const visitSchema = new Schema<IVisit>(
     ],
   },
   { timestamps: true }
+);
+
+// Enforce the existing slot conflict rule even when two confirmations race.
+visitSchema.index(
+  { property: 1, visitDate: 1, timeSlot: 1 },
+  { unique: true, partialFilterExpression: { status: 'Confirmed' } }
 );
 
 export const Visit = mongoose.model<IVisit>('Visit', visitSchema);

@@ -20,7 +20,7 @@ type Details = Booking & {
   tenantEmail: string;
   tenantPhone?: string;
   notes?: string;
-  history: { status: Status; changedAt: string; changedBy: { name: string } | null; note?: string }[];
+  history: { previousStatus?: Status; status: Status; changedAt: string; changedBy: { name: string } | null; note?: string }[];
 };
 type Results = { bookings: Booking[]; counts: Record<Status, number>; total: number; totalPages: number };
 const control = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50';
@@ -44,21 +44,53 @@ function useBookings<T>(path: string) {
       <button className="underline" onClick={() => setAttempt(n => n + 1)}>Retry</button>
     </p>
   ) : <p role="status" className="py-4 text-slate-500">Loading visit bookings...</p>;
-  return { data, feedback };
+  return { data, feedback, refresh: () => setAttempt(n => n + 1) };
 }
 
-function BookingDetails({ id, close }: { id: string; close: () => void }) {
+function BookingDetails({ id, close, refreshList }: { id: string; close: () => void; refreshList: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { data, feedback } = useBookings<{ booking: Details }>('/' + id);
+  const { data, feedback, refresh } = useBookings<{ booking: Details }>('/' + id);
+  const [cancelling, setCancelling] = useState(false);
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [failure, setFailure] = useState('');
   const booking = data?.booking;
   useEffect(() => { dialog.current?.showModal(); }, []);
+
+  async function update(status: Exclude<Status, 'Pending'>) {
+    if (!booking || saving) return;
+    const cancel = status === 'Cancelled';
+    if (cancel && !reason.trim()) return;
+    setSaving(true);
+    setNotice('');
+    setFailure('');
+    try {
+      await apiFetch('/admin/bookings/' + id + (cancel ? '/cancel' : '/status'), {
+        method: 'PATCH',
+        body: JSON.stringify({ previousStatus: booking.status, status, reason: cancel ? reason.trim() : undefined }),
+      });
+      setNotice('Visit booking ' + status.toLowerCase() + '.');
+      setReason('');
+    } catch (err) {
+      setFailure(err instanceof Error ? err.message : 'Unable to update visit.');
+    } finally {
+      setSaving(false);
+      setCancelling(false);
+      refresh();
+      refreshList();
+    }
+  }
+
   return (
-    <dialog ref={dialog} aria-labelledby="booking-title" onClose={close}
+    <dialog ref={dialog} aria-labelledby="booking-title" onClose={close} onCancel={event => { if (saving) event.preventDefault(); }}
       className="m-auto w-full max-w-lg rounded-xl p-6 text-sm shadow-lg backdrop:bg-slate-900/40">
       <div className="flex items-center justify-between">
         <h2 id="booking-title" className="text-lg font-semibold">Property visit booking</h2>
-        <button className={control} onClick={() => dialog.current?.close()}>Close</button>
+        <button disabled={saving} className={control} onClick={() => dialog.current?.close()}>Close</button>
       </div>
+      {notice && <p role="status" className="mt-3 text-emerald-700">{notice}</p>}
+      {failure && <p role="alert" className="mt-3 text-red-700">{failure}</p>}
       {!booking ? feedback : (
         <div className="mt-4 space-y-4 break-words text-slate-700">
           <p className="font-mono">{booking._id}</p>
@@ -71,12 +103,40 @@ function BookingDetails({ id, close }: { id: string; close: () => void }) {
             <dt>Visit</dt><dd>{date(booking.visitDate)} · {booking.timeSlot}</dd>
             {booking.notes && <><dt>Notes</dt><dd>{booking.notes}</dd></>}
           </dl>
+          {(booking.status === 'Pending' || booking.status === 'Confirmed') && (
+            cancelling ? (
+              <div className="space-y-3 rounded-lg border border-red-200 p-4">
+                <h3 className="font-semibold">Cancel this visit? This cannot be undone.</h3>
+                <label className="block">Cancellation reason (required)
+                  <textarea autoFocus required maxLength={1000} disabled={saving} value={reason}
+                    onChange={e => setReason(e.target.value)} className={control + ' mt-1 w-full'} />
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <button className={control} disabled={saving} onClick={() => { setCancelling(false); setReason(''); }}>Keep booking</button>
+                  <button className="rounded-lg bg-red-700 px-3 py-2 text-white disabled:opacity-50"
+                    disabled={saving || !reason.trim()} onClick={() => update('Cancelled')}>
+                    {saving ? 'Cancelling...' : 'Confirm cancellation'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <button className="rounded-lg bg-indigo-600 px-3 py-2 text-white disabled:opacity-50" disabled={saving}
+                  onClick={() => update(booking.status === 'Pending' ? 'Confirmed' : 'Completed')}>
+                  {saving ? 'Saving...' : booking.status === 'Pending' ? 'Confirm visit' : 'Mark completed'}
+                </button>
+                <button className={control + ' text-red-700'} disabled={saving}
+                  onClick={() => { setCancelling(true); setFailure(''); setNotice(''); }}>Cancel booking</button>
+              </div>
+            )
+          )}
           <h3 className="font-semibold">Booking history</h3>
           {!booking.history?.length ? <p>No history recorded.</p> : (
-            <ol className="divide-y divide-slate-100">
+            <ol className="ml-2 border-l border-indigo-200">
               {booking.history.map((entry, index) => (
-                <li key={index} className="space-y-1 py-3">
-                  <strong>{entry.status}</strong> · {entry.changedBy?.name || 'User unavailable'}
+                <li key={index} className="relative space-y-1 pb-4 pl-5">
+                  <span aria-hidden className="absolute -left-1.5 top-1 h-3 w-3 rounded-full bg-indigo-500" />
+                  <strong>{entry.previousStatus && entry.previousStatus + ' → '}{entry.status}</strong> · {entry.changedBy?.name || 'User unavailable'}
                   <p className="text-xs text-slate-500">{new Date(entry.changedAt).toUTCString()}</p>
                   {entry.note && <p>{entry.note}</p>}
                 </li>
@@ -94,7 +154,10 @@ export function AdminBookings() {
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState('');
   const [invalid, setInvalid] = useState(false);
-  const { data, feedback } = useBookings<Results>('?page=' + page + '&' + filters);
+  const { data, feedback, refresh } = useBookings<Results>('?page=' + page + '&' + filters);
+  useEffect(() => {
+    if (data && page > Math.max(1, data.totalPages)) setPage(Math.max(1, data.totalPages));
+  }, [data, page]);
 
   return (
     <div className="space-y-6 text-sm text-slate-900">
@@ -173,7 +236,7 @@ export function AdminBookings() {
           </>
         )}
       </section>
-      {selected && <BookingDetails id={selected} close={() => setSelected('')} />}
+      {selected && <BookingDetails id={selected} close={() => setSelected('')} refreshList={refresh} />}
     </div>
   );
 }

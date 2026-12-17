@@ -1,6 +1,6 @@
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import { isObjectIdOrHexString } from 'mongoose';
-import { authorize, protect } from '../middleware/auth.js';
+import { authorize, protect, type AuthRequest } from '../middleware/auth.js';
 import { Property } from '../models/Property.js';
 import { Visit, type VisitStatus } from '../models/Visit.js';
 
@@ -82,5 +82,75 @@ router.get('/:id', async (req, res) => {
     res.status(500).json({ message: 'Unable to load visit booking details.' });
   }
 });
+
+const transitions: Record<VisitStatus, readonly VisitStatus[]> = {
+  Pending: ['Confirmed', 'Cancelled'],
+  Confirmed: ['Completed', 'Cancelled'],
+  Completed: [],
+  Cancelled: [],
+};
+
+function changeStatus(cancel: boolean) {
+  return async (req: AuthRequest, res: Response) => {
+    const { status, reason, previousStatus } = req.body ?? {};
+    const next = cancel ? 'Cancelled' : status;
+    if (!isObjectIdOrHexString(req.params.id) ||
+        (!cancel && status !== 'Confirmed' && status !== 'Completed') ||
+        (cancel && status !== undefined && status !== 'Cancelled')) {
+      res.status(400).json({ message: 'Invalid booking ID or target status.' });
+      return;
+    }
+    if ((reason !== undefined && (typeof reason !== 'string' || reason.length > 1000)) ||
+        (cancel && !reason?.trim())) {
+      res.status(400).json({ message: 'Provide a cancellation reason of up to 1,000 characters.' });
+      return;
+    }
+
+    try {
+      const visit = await Visit.findById(req.params.id).select('status property visitDate timeSlot').lean();
+      if (!visit) {
+        res.status(404).json({ message: 'Visit booking not found.' });
+        return;
+      }
+      if ((previousStatus !== undefined && previousStatus !== visit.status) ||
+          !transitions[visit.status].includes(next)) {
+        res.status(409).json({ message: 'This action is unavailable for the current booking status.' });
+        return;
+      }
+      const slot = { property: visit.property, visitDate: visit.visitDate, timeSlot: visit.timeSlot };
+      if (next === 'Confirmed' && await Visit.exists({ ...slot, status: 'Confirmed', _id: { $ne: visit._id } })) {
+        res.status(409).json({ message: 'Another visit is already confirmed for this slot.' });
+        return;
+      }
+
+      const entry = {
+        previousStatus: visit.status,
+        status: next,
+        changedBy: req.user!.id,
+        changedAt: new Date(),
+        note: reason?.trim() || 'Marked ' + next.toLowerCase() + ' by admin',
+      };
+      const result = await Visit.updateOne(
+        { _id: visit._id, status: visit.status, ...slot },
+        { $set: { status: next }, $push: { history: entry } },
+        { runValidators: true }
+      );
+      if (!result.matchedCount) {
+        res.status(409).json({ message: 'The visit changed. Review the latest details and try again.' });
+        return;
+      }
+      res.json({ status: next });
+    } catch (error) {
+      if ((error as { code?: number }).code === 11000) {
+        res.status(409).json({ message: 'Another visit is already confirmed for this slot.' });
+        return;
+      }
+      res.status(500).json({ message: 'Unable to update this booking.' });
+    }
+  };
+}
+
+router.patch('/:id/status', changeStatus(false));
+router.patch('/:id/cancel', changeStatus(true));
 
 export default router;
