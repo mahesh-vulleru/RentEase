@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, Building2, CalendarCheck, CheckCircle2, Inbox, RefreshCw, Users } from 'lucide-react';
+import { AlertCircle, Building2, CalendarCheck, CheckCircle2, Inbox, RefreshCw, Users, X } from 'lucide-react';
 import { StatCard } from '../../components/shared/StatCard';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
@@ -42,6 +42,7 @@ interface AgentDashboardData {
     clientEmail: string;
     propertyTitle: string;
     status: string;
+    message?: string;
     createdAt?: string;
     updatedAt: string;
   }>;
@@ -65,6 +66,7 @@ export function AgentDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [enquirySearch, setEnquirySearch] = useState('');
+  const [selectedEnquiry, setSelectedEnquiry] = useState<AgentDashboardData['recentClientInteractions'][number] | null>(null);
 
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
@@ -223,7 +225,16 @@ export function AgentDashboard() {
                     {enquiry.updatedAt ? ` • ${dateFmt.format(new Date(enquiry.updatedAt))}` : ''}
                   </p>
                 </div>
-                <StatusBadge status={enquiry.status} />
+                <div className="flex items-center gap-2">
+                  <StatusBadge status={enquiry.status} />
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEnquiry(enquiry)}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    View Details
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -319,6 +330,63 @@ export function AgentDashboard() {
           )}
         </div>
       </div>
+      {selectedEnquiry && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="enquiry-details-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-lg">
+            <div className="flex items-start justify-between gap-3">
+              <h3 id="enquiry-details-title" className="text-base font-semibold text-slate-900">
+                Enquiry Details
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSelectedEnquiry(null)}
+                aria-label="Close enquiry details"
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <dl className="mt-4 space-y-3 text-sm">
+              <div>
+                <dt className="text-xs font-medium text-slate-500">Customer</dt>
+                <dd className="text-slate-900">
+                  {selectedEnquiry.clientName}
+                  {selectedEnquiry.clientEmail ? ` (${selectedEnquiry.clientEmail})` : ''}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium text-slate-500">Property</dt>
+                <dd className="text-slate-900">{selectedEnquiry.propertyTitle}</dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium text-slate-500">Status</dt>
+                <dd className="mt-0.5">
+                  <StatusBadge status={selectedEnquiry.status} />
+                </dd>
+              </div>
+              {(selectedEnquiry.createdAt || selectedEnquiry.updatedAt) && (
+                <div>
+                  <dt className="text-xs font-medium text-slate-500">Date</dt>
+                  <dd className="text-slate-900">
+                    {dateFmt.format(new Date(selectedEnquiry.createdAt || selectedEnquiry.updatedAt))}
+                  </dd>
+                </div>
+              )}
+              {selectedEnquiry.message && (
+                <div>
+                  <dt className="text-xs font-medium text-slate-500">Message</dt>
+                  <dd className="whitespace-pre-wrap text-slate-700">{selectedEnquiry.message}</dd>
+                </div>
+              )}
+            </dl>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
