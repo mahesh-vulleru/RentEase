@@ -28,9 +28,10 @@ import { UserRole } from '../../types';
 
 interface NavItem {
   label: string;
-  to: string;
+  to?: string;
   icon: React.ComponentType<{ className?: string }>;
   end?: boolean;
+  disabled?: boolean;
 }
 
 const roleNavItems: Record<UserRole, NavItem[]> = {
@@ -50,16 +51,16 @@ const roleNavItems: Record<UserRole, NavItem[]> = {
   owner: [
     { label: 'Dashboard', to: '/dashboard/owner', icon: LayoutDashboard, end: true },
     { label: 'My Properties', to: '/dashboard/owner/properties', icon: Building2 },
-    { label: 'Add Property', to: '/dashboard/owner/properties/new', icon: PlusSquare },
-    { label: 'Tenants', to: '/dashboard/owner/tenants', icon: Users },
-    { label: 'Bookings & Enquiries', to: '/dashboard/owner/bookings', icon: ClipboardList },
-    { label: 'Property Visits', to: '/dashboard/owner/visits', icon: Calendar },
-    { label: 'Rental Agreements', to: '/dashboard/owner/agreements', icon: FileText },
-    { label: 'Rent & Payments', to: '/dashboard/owner/payments', icon: CreditCard },
-    { label: 'Income & Reports', to: '/dashboard/owner/reports', icon: BarChart3 },
-    { label: 'Maintenance', to: '/dashboard/owner/maintenance', icon: Wrench },
-    { label: 'Messages', to: '/dashboard/owner/messages', icon: MessageSquare },
-    { label: 'Notifications', to: '/dashboard/owner/notifications', icon: Bell },
+    { label: 'Add Property', icon: PlusSquare, disabled: true },
+    { label: 'Tenants', icon: Users, disabled: true },
+    { label: 'Bookings & Enquiries', icon: ClipboardList, disabled: true },
+    { label: 'Property Visits', icon: Calendar, disabled: true },
+    { label: 'Rental Agreements', icon: FileText, disabled: true },
+    { label: 'Rent & Payments', icon: CreditCard, disabled: true },
+    { label: 'Income & Reports', icon: BarChart3, disabled: true },
+    { label: 'Maintenance', icon: Wrench, disabled: true },
+    { label: 'Messages', icon: MessageSquare, disabled: true },
+    { label: 'Notifications', icon: Bell, disabled: true },
     { label: 'Profile & Settings', to: '/dashboard/profile', icon: Settings },
   ],
   tenant: [
@@ -141,6 +142,28 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
       <nav className="flex-1 space-y-1 overflow-y-auto p-3">
         {items.map((item) => {
           const Icon = item.icon;
+          if (item.disabled || !item.to) {
+            return (
+              <div
+                key={item.label}
+                title={collapsed ? `${item.label} (Coming soon)` : undefined}
+                aria-disabled="true"
+                className={`flex cursor-not-allowed items-center justify-between rounded-lg px-3 py-2 text-sm font-medium text-slate-400 ${
+                  collapsed ? 'justify-center' : ''
+                }`}
+              >
+                <span className="flex items-center gap-3 truncate">
+                  <Icon className="h-4 w-4 shrink-0" />
+                  {!collapsed && <span className="truncate">{item.label}</span>}
+                </span>
+                {!collapsed && (
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-400">
+                    Soon
+                  </span>
+                )}
+              </div>
+            );
+          }
           return (
             <NavLink
               key={item.label}
