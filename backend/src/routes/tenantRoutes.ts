@@ -1002,4 +1002,84 @@ router.post(
   }
 );
 
+router.get(
+  '/payments/:id/receipt',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const paymentId = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(paymentId)) {
+        res.status(400).json({ message: 'Invalid payment identifier' });
+        return;
+      }
+
+      const payment = await Payment.findById(paymentId)
+        .populate({
+          path: 'lease',
+          select: 'monthlyRent startDate endDate property',
+          populate: { path: 'property', select: 'title address' },
+        })
+        .populate('tenant', 'name email')
+        .populate('owner', 'name email')
+        .lean();
+
+      if (!payment) {
+        res.status(404).json({ message: 'Payment record not found' });
+        return;
+      }
+
+      const tenantField = payment.tenant as { _id?: unknown; name?: string; email?: string } | unknown;
+      const tenantOwnerId =
+        tenantField && typeof tenantField === 'object' && '_id' in tenantField
+          ? String((tenantField as { _id: unknown })._id)
+          : String(tenantField ?? '');
+
+      if (req.user!.role !== 'admin' && tenantOwnerId !== req.user!.id) {
+        res.status(403).json({ message: 'Forbidden: cannot access another tenant receipt' });
+        return;
+      }
+
+      if (payment.status !== 'paid') {
+        res.status(400).json({ message: 'Receipts are only available for paid rent invoices' });
+        return;
+      }
+
+      const leaseObj = payment.lease as
+        | {
+            property?: {
+              title?: string;
+              address?: { street?: string; city?: string; state?: string; zipCode?: string };
+            };
+          }
+        | undefined;
+      const addr = leaseObj?.property?.address;
+      const propertyAddress = addr
+        ? [addr.street, addr.city, addr.state, addr.zipCode].filter(Boolean).join(', ')
+        : '—';
+      const ownerObj = payment.owner as { name?: string } | undefined;
+      const tenantObj = payment.tenant as { name?: string; email?: string } | undefined;
+
+      res.json({
+        receipt: {
+          receiptNumber: `RCPT-${String(payment._id).slice(-6).toUpperCase()}`,
+          paymentId: String(payment._id),
+          amount: payment.amount,
+          dueDate: payment.dueDate,
+          paidDate: payment.paidDate ?? payment.updatedAt,
+          method: payment.method ?? 'card',
+          transactionRef: payment.transactionRef ?? 'N/A',
+          propertyTitle: leaseObj?.property?.title ?? 'Rental Property',
+          propertyAddress,
+          tenantName: tenantObj?.name ?? req.user!.name,
+          tenantEmail: tenantObj?.email ?? req.user!.email,
+          ownerName: ownerObj?.name ?? 'Property Owner',
+        },
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to load payment receipt' });
+    }
+  }
+);
+
 export default router;
