@@ -8,7 +8,7 @@ import { User } from '../models/User.js';
 import { Visit } from '../models/Visit.js';
 import { Property } from '../models/Property.js';
 
-describe('Read-only admin visit bookings', () => {
+describe('Admin visit bookings', () => {
   const id = '507f191e810c19729de860ea';
   let server: ReturnType<typeof app.listen>;
   let url: string;
@@ -29,6 +29,86 @@ describe('Read-only admin visit bookings', () => {
     const token = jwt.sign({ id: 'caller', role: 'admin', tokenVersion: 0 }, env.jwtSecret);
     return { headers: { Authorization: 'Bearer ' + token } };
   }
+
+  function patch(action: string, body: object, options: RequestInit = {}) {
+    return fetch(url + '/' + id + '/' + action, {
+      method: 'PATCH', headers: { ...options.headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  const slot = { property: id, visitDate: new Date('2026-01-01'), timeSlot: '10:00' };
+  function prepare(status: string, matchedCount = 1, conflict = false) {
+    mock.method(Visit, 'findById', () => ({
+      select: () => ({ lean: async () => ({ _id: id, status, ...slot }) }),
+    }));
+    mock.method(Visit, 'exists', async () => conflict ? { _id: id } : null);
+    return mock.method(Visit, 'updateOne', async () => ({ matchedCount }));
+  }
+
+  it('requires authenticated admins for both actions', async () => {
+    const options = login('agent');
+    for (const action of ['status', 'cancel']) {
+      assert.equal((await patch(action, {})).status, 401);
+      assert.equal((await patch(action, {}, options)).status, 403);
+    }
+  });
+
+  for (const [previousStatus, status] of [
+    ['Pending', 'Confirmed'], ['Confirmed', 'Completed'],
+    ['Pending', 'Cancelled'], ['Confirmed', 'Cancelled'],
+  ]) {
+    it('records ' + previousStatus + ' to ' + status + ' with the authenticated admin', async () => {
+      const write = prepare(previousStatus);
+      const response = await patch(status === 'Cancelled' ? 'cancel' : 'status',
+        { previousStatus, status, reason: '  Tenant request  ', changedBy: 'forged' }, login());
+      assert.equal(response.status, 200);
+      assert.equal(write.mock.callCount(), 1);
+      const args: readonly unknown[] = write.mock.calls[0].arguments;
+      assert.deepEqual(args[0], { _id: id, status: previousStatus, ...slot });
+      const { changedAt } = (args[1] as { $push: { history: { changedAt: Date } } }).$push.history;
+      assert.ok(changedAt instanceof Date);
+      assert.deepEqual(args[1], {
+        $set: { status },
+        $push: { history: { previousStatus, status, changedAt, changedBy: 'caller', note: 'Tenant request' } },
+      });
+    });
+  }
+
+  for (const [previousStatus, status] of [
+    ['Pending', 'Completed'], ['Confirmed', 'Confirmed'], ['Cancelled', 'Cancelled'],
+    ['Completed', 'Cancelled'], ['Cancelled', 'Confirmed'], ['Completed', 'Confirmed'],
+  ]) {
+    it('blocks ' + previousStatus + ' to ' + status, async () => {
+      const write = prepare(previousStatus);
+      const response = await patch(status === 'Cancelled' ? 'cancel' : 'status', { status, reason: 'Request' }, login());
+      assert.equal(response.status, 409);
+      assert.equal(write.mock.callCount(), 0);
+    });
+  }
+
+  it('requires a valid cancellation reason and prevents bypass via status', async () => {
+    const options = login();
+    const write = prepare('Pending');
+    for (const reason of [undefined, null, '  ', 42, 'x'.repeat(1001)]) {
+      assert.equal((await patch('cancel', { reason }, options)).status, 400);
+    }
+    for (const status of ['Pending', 'Cancelled', 'Unknown']) {
+      assert.equal((await patch('status', { status }, options)).status, 400);
+    }
+    assert.equal(write.mock.callCount(), 0);
+  });
+
+  it('blocks a conflicting confirmed slot', async () => {
+    const write = prepare('Pending', 1, true);
+    assert.equal((await patch('status', { status: 'Confirmed' }, login())).status, 409);
+    assert.equal(write.mock.callCount(), 0);
+  });
+
+  it('reports a conflict if a concurrent cancellation already won', async () => {
+    prepare('Pending', 0);
+    assert.equal((await patch('cancel', { reason: 'Tenant request' }, login())).status, 409);
+  });
 
   it('requires authentication for list and details', async () => {
     assert.equal((await fetch(url)).status, 401);
