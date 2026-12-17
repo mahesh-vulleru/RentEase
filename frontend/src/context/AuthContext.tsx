@@ -6,7 +6,7 @@ interface AuthContextValue {
   user: User | null;
   token: string | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<User>;
   register: (payload: {
     name: string;
     email: string;
@@ -29,31 +29,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (token && !user) {
-      setLoading(true);
-      apiFetch<{ user: User }>('/auth/me')
-        .then((res) => {
-          setUser(res.user);
-          localStorage.setItem('rentease_user', JSON.stringify(res.user));
-        })
-        .catch(() => {
-          localStorage.removeItem('rentease_token');
-          localStorage.removeItem('rentease_user');
-          setToken(null);
-        })
-        .finally(() => setLoading(false));
-    }
-  }, [token, user]);
+    if (!token) return;
+    let active = true;
+    setLoading(true);
+    apiFetch<{ user: User }>('/auth/me')
+      .then((res) => {
+        if (!active) return;
+        setUser(res.user);
+        localStorage.setItem('rentease_user', JSON.stringify(res.user));
+      })
+      .catch(() => {
+        if (!active) return;
+        localStorage.removeItem('rentease_token');
+        localStorage.removeItem('rentease_user');
+        setToken(null);
+        setUser(null);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token]);
 
-  const login = async (email: string, password: string) => {
+  const login = async (email: string, password: string): Promise<User> => {
     const res = await apiFetch<{ token: string; user: User }>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
     });
     localStorage.setItem('rentease_token', res.token);
     localStorage.setItem('rentease_user', JSON.stringify(res.user));
     setToken(res.token);
     setUser(res.user);
+    return res.user;
   };
 
   const register = async (payload: {
@@ -74,6 +83,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = () => {
+    if (token) {
+      void apiFetch('/auth/logout', { method: 'POST' }).catch(() => undefined);
+    }
     localStorage.removeItem('rentease_token');
     localStorage.removeItem('rentease_user');
     setToken(null);
