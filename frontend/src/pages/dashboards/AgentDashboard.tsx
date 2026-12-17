@@ -40,6 +40,7 @@ interface AgentDashboardData {
     id: string;
     clientName: string;
     clientEmail: string;
+    clientPhone?: string;
     propertyTitle: string;
     status: string;
     message?: string;
@@ -68,6 +69,13 @@ export function AgentDashboard() {
   const [enquirySearch, setEnquirySearch] = useState('');
   const [selectedEnquiry, setSelectedEnquiry] = useState<AgentDashboardData['recentClientInteractions'][number] | null>(null);
   const [copyStatus, setCopyStatus] = useState<'copied' | 'failed' | null>(null);
+
+  const normalizePhoneForTel = (phone?: string): string | null => {
+    if (!phone) return null;
+    const cleaned = phone.trim().replace(/[^\d+]/g, '');
+    const digits = cleaned.replace(/\D/g, '');
+    return digits.length >= 7 ? cleaned : null;
+  };
 
   const handleCopyContact = async (value: string) => {
     try {
@@ -393,6 +401,23 @@ export function AgentDashboard() {
                   )}
                 </dd>
               </div>
+              {selectedEnquiry.clientPhone && (
+                <div>
+                  <dt className="text-xs font-medium text-slate-500">Phone</dt>
+                  <dd className="text-slate-900">
+                    {(() => {
+                      const tel = normalizePhoneForTel(selectedEnquiry.clientPhone);
+                      return tel ? (
+                        <a href={`tel:${tel}`} className="text-indigo-600 hover:underline">
+                          {selectedEnquiry.clientPhone}
+                        </a>
+                      ) : (
+                        selectedEnquiry.clientPhone
+                      );
+                    })()}
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt className="text-xs font-medium text-slate-500">Property</dt>
                 <dd className="text-slate-900">{selectedEnquiry.propertyTitle}</dd>
