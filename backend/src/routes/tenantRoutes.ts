@@ -4,6 +4,7 @@ import { Types } from 'mongoose';
 import { AuthRequest, authorize, protect } from '../middleware/auth.js';
 import { Application } from '../models/Application.js';
 import { Lease } from '../models/Lease.js';
+import { Lead } from '../models/Lead.js';
 import { MaintenanceRequest } from '../models/MaintenanceRequest.js';
 import { Payment } from '../models/Payment.js';
 import { Property } from '../models/Property.js';
@@ -45,7 +46,7 @@ router.get('/dashboard', protect, authorize('tenant', 'admin'), async (req: Auth
           .lean(),
         SavedProperty.countDocuments({ tenant: tenantId }),
         SavedProperty.find({ tenant: tenantId })
-          .populate('property', 'title address price status')
+          .populate({ path: 'property', select: 'title address price status', match: { reportHold: null } })
           .sort({ createdAt: -1 })
           .limit(3)
           .lean(),
@@ -205,7 +206,7 @@ router.get(
     try {
       const tenantId = req.user!.id;
       const records = await SavedProperty.find({ tenant: tenantId })
-        .populate('property')
+        .populate({ path: 'property', match: { reportHold: null } })
         .sort({ createdAt: -1 })
         .lean();
 
@@ -239,7 +240,7 @@ router.post(
       }
 
       const property = await Property.findById(propertyId).lean();
-      if (!property) {
+      if (!property || property.status === 'archived') {
         res.status(404).json({ message: 'Property not found' });
         return;
       }
@@ -649,7 +650,7 @@ router.post(
       }
 
       const property = await Property.findById(propertyId).lean();
-      if (!property) {
+      if (!property || property.status === 'archived') {
         res.status(404).json({ message: 'Property not found' });
         return;
       }
@@ -810,6 +811,54 @@ router.post(
       res.json({ message: 'Photos added to maintenance request', maintenanceRequest: request });
     } catch {
       res.status(500).json({ message: 'Unable to attach maintenance photos' });
+    }
+  }
+);
+
+router.post(
+  '/maintenance/:id/comments',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid maintenance request identifier' });
+        return;
+      }
+
+      const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+      if (message.length < 2 || message.length > 500) {
+        res.status(400).json({ message: 'Comment must be 2–500 characters' });
+        return;
+      }
+
+      const request = await MaintenanceRequest.findById(id);
+      if (!request) {
+        res.status(404).json({ message: 'Maintenance request not found' });
+        return;
+      }
+
+      if (req.user!.role !== 'admin' && String(request.tenant) !== req.user!.id) {
+        res.status(403).json({ message: 'Forbidden: cannot comment on another tenant request' });
+        return;
+      }
+
+      request.comments = [
+        ...(request.comments ?? []),
+        {
+          author: new Types.ObjectId(req.user!.id),
+          authorName: req.user!.name,
+          role: req.user!.role,
+          message,
+          createdAt: new Date(),
+        },
+      ];
+      await request.save();
+
+      res.status(201).json({ message: 'Comment posted', maintenanceRequest: request });
+    } catch {
+      res.status(500).json({ message: 'Unable to post maintenance comment' });
     }
   }
 );
@@ -1621,7 +1670,7 @@ router.get(
     try {
       const userDoc = await User.findById(req.user!.id)
         .select('recentlyViewed')
-        .populate('recentlyViewed.property', 'title address price bedrooms bathrooms status images')
+        .populate({ path: 'recentlyViewed.property', select: 'title address price bedrooms bathrooms status images', match: { reportHold: null } })
         .lean();
 
       const items = (userDoc?.recentlyViewed ?? [])
@@ -1800,6 +1849,181 @@ router.delete(
       res.json({ message: 'Review deleted', id });
     } catch {
       res.status(500).json({ message: 'Unable to delete review' });
+    }
+  }
+);
+
+router.get(
+  '/local-services',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const [activeLease, userDoc] = await Promise.all([
+        Lease.findOne({ tenant: req.user!.id, status: 'active' })
+          .populate('property', 'title address')
+          .lean(),
+        User.findById(req.user!.id).select('localContacts').lean(),
+      ]);
+
+      const prop = activeLease?.property as
+        | { title?: string; address?: { city?: string; state?: string } }
+        | undefined;
+      const city = prop?.address?.city ?? 'Your Area';
+
+      const utilities = [
+        { label: `${city} Electric Power`, category: 'Electricity', phone: '1-800-555-0140' },
+        { label: `${city} Water & Sewer`, category: 'Water', phone: '1-800-555-0155' },
+        { label: 'Natural Gas & Heating', category: 'Gas', phone: '1-800-555-0172' },
+        { label: 'Municipal Trash & Recycling', category: 'Sanitation', phone: '311' },
+        { label: '24/7 Emergency Dispatch', category: 'Emergency', phone: '911' },
+      ];
+
+      res.json({
+        city,
+        utilities,
+        customContacts: userDoc?.localContacts ?? [],
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to load local utility contacts' });
+    }
+  }
+);
+
+router.post(
+  '/local-services',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const label = typeof req.body?.label === 'string' ? req.body.label.trim() : '';
+      const category = typeof req.body?.category === 'string' ? req.body.category.trim() : 'Utility';
+      const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+
+      if (label.length < 2 || label.length > 80) {
+        res.status(400).json({ message: 'Contact label must be 2–80 characters' });
+        return;
+      }
+      if (!/^[+\d\s()-]{3,25}$/.test(phone)) {
+        res.status(400).json({ message: 'Please enter a valid phone number' });
+        return;
+      }
+
+      const contact = {
+        _id: new Types.ObjectId(),
+        label,
+        category: category.slice(0, 40) || 'Utility',
+        phone,
+      };
+
+      await User.updateOne(
+        { _id: req.user!.id },
+        { $push: { localContacts: { $each: [contact], $slice: 15 } } }
+      );
+
+      res.status(201).json({ message: 'Local contact saved', contact });
+    } catch {
+      res.status(500).json({ message: 'Unable to save local contact' });
+    }
+  }
+);
+
+router.delete(
+  '/local-services/:contactId',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const contactId = String(req.params.contactId ?? '').trim();
+      if (!Types.ObjectId.isValid(contactId)) {
+        res.status(400).json({ message: 'Invalid contact identifier' });
+        return;
+      }
+
+      await User.updateOne(
+        { _id: req.user!.id },
+        { $pull: { localContacts: { _id: new Types.ObjectId(contactId) } } }
+      );
+      res.json({ message: 'Local contact removed', contactId });
+    } catch {
+      res.status(500).json({ message: 'Unable to remove local contact' });
+    }
+  }
+);
+
+router.get(
+  '/enquiries',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const enquiries = await Lead.find({ email: req.user!.email.toLowerCase() })
+        .populate('interestedProperty', 'title address price')
+        .populate('agent', 'name email')
+        .sort({ createdAt: -1 })
+        .lean();
+      res.json({ enquiries });
+    } catch {
+      res.status(500).json({ message: 'Unable to load property enquiries' });
+    }
+  }
+);
+
+router.post(
+  '/enquiries',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const propertyId = typeof req.body?.propertyId === 'string' ? req.body.propertyId.trim() : '';
+      const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+      const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+
+      if (!Types.ObjectId.isValid(propertyId)) {
+        res.status(400).json({ message: 'Invalid property identifier' });
+        return;
+      }
+      if (message.length < 5 || message.length > 500) {
+        res.status(400).json({ message: 'Enquiry message must be 5–500 characters' });
+        return;
+      }
+      if (phone && !/^[+\d\s()-]{7,20}$/.test(phone)) {
+        res.status(400).json({ message: 'Please enter a valid phone number' });
+        return;
+      }
+
+      const property = await Property.findById(propertyId).lean();
+      if (!property) {
+        res.status(404).json({ message: 'Property not found' });
+        return;
+      }
+
+      const email = req.user!.email.toLowerCase();
+      const duplicate = await Lead.findOne({
+        email,
+        interestedProperty: propertyId,
+        status: { $in: ['New', 'Contacted', 'Interested'] },
+      }).lean();
+      if (duplicate) {
+        res.status(409).json({ message: 'You already have an active enquiry for this property' });
+        return;
+      }
+
+      const assignee = property.agent ?? property.owner;
+      const enquiry = await Lead.create({
+        agent: assignee,
+        name: req.user!.name,
+        email,
+        ...(phone ? { phone } : {}),
+        interestedProperty: propertyId,
+        source: 'Tenant Portal',
+        status: 'New',
+        notes: message,
+      });
+
+      res.status(201).json({ message: 'Property enquiry submitted', enquiry });
+    } catch {
+      res.status(500).json({ message: 'Unable to submit property enquiry' });
     }
   }
 );

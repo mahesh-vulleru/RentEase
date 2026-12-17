@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
+import { LayoutGrid, Map, RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
 import { Property } from '../../types';
 import { apiFetch } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { PropertyCard } from '../../components/shared/PropertyCard';
 import { PropertyComparisonDrawer } from '../../components/shared/PropertyComparisonDrawer';
+import { PropertyMapExplorer } from '../../components/shared/PropertyMapExplorer';
 import { toggleCompareProperty } from '../../utils/propertyComparison';
 import {
   buildPropertySearchQuery,
@@ -51,6 +52,7 @@ export function PropertiesPage() {
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
   const [filters, setFilters] = useState<PropertySearchFilters>(DEFAULT_PROPERTY_FILTERS);
   const [compared, setCompared] = useState<Property[]>([]);
+  const [viewMode, setViewMode] = useState<'grid' | 'map'>('grid');
   const [loading, setLoading] = useState(false);
   const [saveError, setSaveError] = useState('');
 
@@ -122,8 +124,30 @@ export function PropertiesPage() {
             Search and filter verified rentals by city, price, bedrooms, and property type.
           </p>
         </div>
-        <div className="text-xs font-medium text-slate-500">
-          {loading ? 'Searching...' : `${filtered.length} listing(s) shown`}
+        <div className="flex items-center gap-3">
+          <span className="text-xs font-medium text-slate-500">
+            {loading ? 'Searching...' : `${filtered.length} listing(s) shown`}
+          </span>
+          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${
+                viewMode === 'grid' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" /> Grid
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('map')}
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium ${
+                viewMode === 'map' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Map className="h-3.5 w-3.5" /> Map
+            </button>
+          </div>
         </div>
       </div>
 
@@ -229,6 +253,8 @@ export function PropertiesPage() {
             Clear Filters
           </button>
         </div>
+      ) : viewMode === 'map' ? (
+        <PropertyMapExplorer properties={filtered} />
       ) : (
         <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((property) => (
