@@ -1082,4 +1082,76 @@ router.get(
   }
 );
 
+router.get(
+  '/readiness',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const tenantId = req.user!.id;
+      const [userDoc, savedCount, appsCount, leasesCount] = await Promise.all([
+        User.findById(tenantId).select('name phone address emergencyContact').lean(),
+        SavedProperty.countDocuments({ tenant: tenantId }),
+        Application.countDocuments({ applicant: tenantId }),
+        Lease.countDocuments({ tenant: tenantId, status: 'active' }),
+      ]);
+
+      const hasProfile = Boolean(userDoc?.name && userDoc?.phone && userDoc?.address);
+      const hasEmergency = Boolean(userDoc?.emergencyContact?.name && userDoc?.emergencyContact?.phone);
+      const checklist = [
+        { id: 'profile', label: 'Complete profile & phone/address', done: hasProfile, link: '/dashboard/profile' },
+        { id: 'emergency', label: 'Add emergency contact', done: hasEmergency, link: '#emergency-contact' },
+        { id: 'saved', label: 'Save a favourite property', done: savedCount > 0, link: '/properties' },
+        { id: 'application', label: 'Submit an application or hold active lease', done: appsCount > 0 || leasesCount > 0, link: '/dashboard/tenant/applications' },
+      ];
+      const completed = checklist.filter((c) => c.done).length;
+
+      res.json({
+        score: Math.round((completed / checklist.length) * 100),
+        checklist,
+        emergencyContact: userDoc?.emergencyContact ?? { name: '', relationship: '', phone: '' },
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to load tenant readiness' });
+    }
+  }
+);
+
+router.put(
+  '/readiness',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+      const relationship = typeof req.body?.relationship === 'string' ? req.body.relationship.trim() : '';
+      const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+
+      if (name.length < 2 || name.length > 100) {
+        res.status(400).json({ message: 'Emergency contact name must be 2–100 characters' });
+        return;
+      }
+      if (!/^[+\d\s()-]{7,20}$/.test(phone)) {
+        res.status(400).json({ message: 'Please enter a valid emergency phone number' });
+        return;
+      }
+
+      const updated = await User.findByIdAndUpdate(
+        req.user!.id,
+        { $set: { emergencyContact: { name, relationship, phone } } },
+        { new: true }
+      )
+        .select('emergencyContact')
+        .lean();
+
+      res.json({
+        message: 'Emergency contact saved',
+        emergencyContact: updated?.emergencyContact ?? { name, relationship, phone },
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to save emergency contact' });
+    }
+  }
+);
+
 export default router;

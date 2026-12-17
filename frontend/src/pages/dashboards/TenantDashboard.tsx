@@ -17,6 +17,7 @@ import {
 import { Property } from '../../types';
 import { StatCard } from '../../components/shared/StatCard';
 import { StatusBadge } from '../../components/shared/StatusBadge';
+import { TenantReadinessCard } from '../../components/tenant/TenantReadinessCard';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../services/api';
 
@@ -844,6 +845,8 @@ export function TenantDashboard() {
               <p className="mt-4 text-sm text-slate-500">No notifications or recent activity in this category.</p>
             )}
           </div>
+
+          <TenantReadinessCard />
         </>
       )}
     </div>
