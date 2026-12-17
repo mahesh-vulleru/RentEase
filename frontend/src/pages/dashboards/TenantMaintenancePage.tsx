@@ -1,5 +1,5 @@
 import { ChangeEvent, FormEvent, useCallback, useEffect, useState } from 'react';
-import { Calendar, Camera, CheckCircle2, Star, Wrench, XCircle } from 'lucide-react';
+import { Calendar, Camera, CheckCircle2, MessageSquare, Star, Wrench, XCircle } from 'lucide-react';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../services/api';
@@ -12,6 +12,7 @@ interface MaintenanceItem {
   priority: string;
   status: string;
   photos?: string[];
+  comments?: { authorName: string; role: string; message: string; createdAt: string }[];
   createdAt: string;
   property?: { _id?: string; title?: string };
 }
@@ -50,6 +51,8 @@ export function TenantMaintenancePage() {
   const [feedbackId, setFeedbackId] = useState<string | null>(null);
   const [feedbackRating, setFeedbackRating] = useState(5);
   const [feedbackComment, setFeedbackComment] = useState('');
+  const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
+  const [openChatId, setOpenChatId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -155,6 +158,25 @@ export function TenantMaintenancePage() {
       await loadData();
     } catch (err) {
       setError((err as Error).message || 'Unable to close maintenance request.');
+    }
+  };
+
+  const handlePostComment = async (id: string) => {
+    const text = (commentInputs[id] ?? '').trim();
+    if (text.length < 2) {
+      setError('Comment must be at least 2 characters.');
+      return;
+    }
+    setError('');
+    try {
+      await apiFetch(`/tenant/maintenance/${id}/comments`, {
+        method: 'POST',
+        body: JSON.stringify({ message: text }),
+      });
+      setCommentInputs((prev) => ({ ...prev, [id]: '' }));
+      await loadData();
+    } catch (err) {
+      setError((err as Error).message || 'Unable to post comment.');
     }
   };
 
@@ -375,40 +397,86 @@ export function TenantMaintenancePage() {
             ) : (
               <div className="mt-4 divide-y divide-slate-100 text-sm">
                 {requests.map((item) => (
-                  <div key={item._id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                    <div>
-                      <p className="font-semibold text-slate-900">{item.title}</p>
-                      <p className="text-xs text-slate-500">
-                        {item.property?.title ?? 'Property'} · Priority:{' '}
-                        <span className="capitalize">{item.priority}</span>
-                      </p>
-                      <p className="mt-1 text-xs text-slate-600">{item.description}</p>
-                      {item.photos && item.photos.length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {item.photos.map((src, idx) => (
-                            <img
-                              key={idx}
-                              src={src}
-                              alt={`Issue ${idx + 1}`}
-                              className="h-10 w-10 rounded border border-slate-200 object-cover"
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <StatusBadge status={item.status} />
-                      {item.status !== 'closed' && (
+                  <div key={item._id} className="space-y-2 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-slate-900">{item.title}</p>
+                        <p className="text-xs text-slate-500">
+                          {item.property?.title ?? 'Property'} · Priority:{' '}
+                          <span className="capitalize">{item.priority}</span>
+                        </p>
+                        <p className="mt-1 text-xs text-slate-600">{item.description}</p>
+                        {item.photos && item.photos.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {item.photos.map((src, idx) => (
+                              <img
+                                key={idx}
+                                src={src}
+                                alt={`Issue ${idx + 1}`}
+                                className="h-10 w-10 rounded border border-slate-200 object-cover"
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status={item.status} />
                         <button
                           type="button"
-                          onClick={() => void handleCloseRequest(item._id)}
+                          onClick={() => setOpenChatId(openChatId === item._id ? null : item._id)}
                           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
                         >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          Close
+                          <MessageSquare className="h-3.5 w-3.5" />
+                          Chat ({item.comments?.length ?? 0})
                         </button>
-                      )}
+                        {item.status !== 'closed' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCloseRequest(item._id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Close
+                          </button>
+                        )}
+                      </div>
                     </div>
+
+                    {openChatId === item._id && (
+                      <div className="rounded-lg bg-slate-50 p-3">
+                        {item.comments && item.comments.length > 0 ? (
+                          <div className="mb-2 space-y-1.5 text-xs">
+                            {item.comments.map((c, idx) => (
+                              <div key={idx} className="rounded bg-white px-2.5 py-1.5 shadow-sm">
+                                <span className="font-semibold text-slate-800">{c.authorName}</span>{' '}
+                                <span className="text-[10px] uppercase text-slate-400">({c.role})</span>:{' '}
+                                <span className="text-slate-700">{c.message}</span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="mb-2 text-xs text-slate-500">No messages yet on this ticket.</p>
+                        )}
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={commentInputs[item._id] ?? ''}
+                            onChange={(e) =>
+                              setCommentInputs((prev) => ({ ...prev, [item._id]: e.target.value }))
+                            }
+                            placeholder="Write an update or question..."
+                            className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs focus:border-indigo-500 focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void handlePostComment(item._id)}
+                            className="rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-700"
+                          >
+                            Send
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
