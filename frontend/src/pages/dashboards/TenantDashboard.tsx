@@ -17,6 +17,7 @@ import {
 import { Property } from '../../types';
 import { StatCard } from '../../components/shared/StatCard';
 import { StatusBadge } from '../../components/shared/StatusBadge';
+import { TenantDocumentsCard } from '../../components/tenant/TenantDocumentsCard';
 import { TenantPreferencesCard } from '../../components/tenant/TenantPreferencesCard';
 import { TenantReadinessCard } from '../../components/tenant/TenantReadinessCard';
 import { useAuth } from '../../context/AuthContext';
@@ -849,6 +850,7 @@ export function TenantDashboard() {
 
           <TenantReadinessCard />
           <TenantPreferencesCard />
+          <TenantDocumentsCard />
         </>
       )}
     </div>
