@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, Building2, CalendarCheck, CheckCircle2, Inbox, RefreshCw, Users, X } from 'lucide-react';
+import { AlertCircle, Building2, CalendarCheck, Check, CheckCircle2, Copy, Inbox, RefreshCw, Users, X } from 'lucide-react';
 import { StatCard } from '../../components/shared/StatCard';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
@@ -67,6 +67,17 @@ export function AgentDashboard() {
   const [error, setError] = useState<string | null>(null);
   const [enquirySearch, setEnquirySearch] = useState('');
   const [selectedEnquiry, setSelectedEnquiry] = useState<AgentDashboardData['recentClientInteractions'][number] | null>(null);
+  const [copyStatus, setCopyStatus] = useState<'copied' | 'failed' | null>(null);
+
+  const handleCopyContact = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopyStatus('copied');
+    } catch {
+      setCopyStatus('failed');
+    }
+    setTimeout(() => setCopyStatus(null), 2000);
+  };
 
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
@@ -354,9 +365,32 @@ export function AgentDashboard() {
             <dl className="mt-4 space-y-3 text-sm">
               <div>
                 <dt className="text-xs font-medium text-slate-500">Customer</dt>
-                <dd className="text-slate-900">
-                  {selectedEnquiry.clientName}
-                  {selectedEnquiry.clientEmail ? ` (${selectedEnquiry.clientEmail})` : ''}
+                <dd className="flex flex-wrap items-center gap-2 text-slate-900">
+                  <span>
+                    {selectedEnquiry.clientName}
+                    {selectedEnquiry.clientEmail ? ` (${selectedEnquiry.clientEmail})` : ''}
+                  </span>
+                  {selectedEnquiry.clientEmail && (
+                    <button
+                      type="button"
+                      onClick={() => handleCopyContact(selectedEnquiry.clientEmail)}
+                      className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      {copyStatus === 'copied' ? (
+                        <>
+                          <Check className="h-3 w-3 text-emerald-600" />
+                          Copied
+                        </>
+                      ) : copyStatus === 'failed' ? (
+                        'Copy failed'
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" />
+                          Copy
+                        </>
+                      )}
+                    </button>
+                  )}
                 </dd>
               </div>
               <div>
