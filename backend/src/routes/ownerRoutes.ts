@@ -3,6 +3,7 @@ import { authorize, AuthRequest, protect } from '../middleware/auth.js';
 import { Property } from '../models/Property.js';
 import { Payment } from '../models/Payment.js';
 import { Lease } from '../models/Lease.js';
+import { Agreement } from '../models/Agreement.js';
 
 const router = Router();
 
@@ -65,6 +66,54 @@ router.get('/dashboard', protect, authorize('owner'), async (req: AuthRequest, r
       },
       recentProperties,
       recentActivity,
+    });
+  } catch (error) {
+    res.status(500).json({ message: (error as Error).message });
+  }
+});
+
+router.get('/dashboard/occupancy', protect, authorize('owner'), async (req: AuthRequest, res: Response) => {
+  try {
+    const ownerId = req.user!.id;
+    const properties = await Property.find({ owner: ownerId }).select('_id status').lean();
+    const totalProperties = properties.length;
+
+    if (totalProperties === 0) {
+      res.json({
+        totalProperties: 0,
+        occupiedProperties: 0,
+        vacantProperties: 0,
+        occupancyPercentage: 0,
+      });
+      return;
+    }
+
+    const propIds = properties.map((p) => p._id);
+    const [activeAgreements, activeLeases] = await Promise.all([
+      Agreement.find({ property: { $in: propIds }, status: 'Active' }).select('property').lean(),
+      Lease.find({ owner: ownerId, property: { $in: propIds }, status: 'active' }).select('property').lean(),
+    ]);
+
+    const occupiedSet = new Set<string>();
+    for (const prop of properties) {
+      if (prop.status === 'rented') occupiedSet.add(String(prop._id));
+    }
+    for (const ag of activeAgreements) {
+      if (ag.property) occupiedSet.add(String(ag.property));
+    }
+    for (const lease of activeLeases) {
+      if (lease.property) occupiedSet.add(String(lease.property));
+    }
+
+    const occupiedProperties = occupiedSet.size;
+    const vacantProperties = Math.max(0, totalProperties - occupiedProperties);
+    const occupancyPercentage = Math.round((occupiedProperties / totalProperties) * 100);
+
+    res.json({
+      totalProperties,
+      occupiedProperties,
+      vacantProperties,
+      occupancyPercentage,
     });
   } catch (error) {
     res.status(500).json({ message: (error as Error).message });
