@@ -1,9 +1,17 @@
 import { Router, Response } from 'express';
 import { AuthRequest, authorizeSelfOrAdmin, protect } from '../middleware/auth.js';
-import { User } from '../models/User.js';
+import { type NotificationPreferences, User } from '../models/User.js';
+import { signAuthToken, validatePasswordStrength } from '../utils/auth.js';
 
 const router = Router();
 const PHONE_REGEX = /^[+\d\s()-]{7,20}$/;
+const DEFAULT_PREFERENCES: NotificationPreferences = {
+  emailUpdates: true,
+  applicationAlerts: true,
+  paymentReminders: true,
+  maintenanceUpdates: true,
+  securityAlerts: true,
+};
 
 function isValidAvatar(value: string): boolean {
   if (value === '') return true;
@@ -139,6 +147,168 @@ router.put('/profile', protect, async (req: AuthRequest, res: Response) => {
     });
   } catch {
     res.status(400).json({ message: 'Unable to update profile' });
+  }
+});
+
+router.get('/settings', protect, async (req: AuthRequest, res: Response) => {
+  try {
+    const user = await User.findById(req.user?.id).select('-password');
+    if (!user) {
+      res.status(404).json({ message: 'User not found' });
+      return;
+    }
+
+    res.json({
+      notificationPreferences: {
+        ...DEFAULT_PREFERENCES,
+        ...(user.notificationPreferences ?? {}),
+      },
+      security: {
+        lastLoginAt: user.lastLoginAt ?? null,
+        passwordChangedAt: user.passwordChangedAt ?? null,
+        sessionVersion: user.tokenVersion ?? 0,
+      },
+    });
+  } catch {
+    res.status(500).json({ message: 'Unable to load account settings' });
+  }
+});
+
+router.put('/settings', protect, async (req: AuthRequest, res: Response) => {
+  try {
+    const body = (req.body ?? {}) as { notificationPreferences?: Record<string, unknown> };
+    const incoming = body.notificationPreferences;
+    if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+      res.status(400).json({ message: 'notificationPreferences object is required' });
+      return;
+    }
+
+    const allowedKeys: (keyof NotificationPreferences)[] = [
+      'emailUpdates',
+      'applicationAlerts',
+      'paymentReminders',
+      'maintenanceUpdates',
+      'securityAlerts',
+    ];
+
+    const setUpdates: Record<string, boolean> = {};
+    for (const key of allowedKeys) {
+      if (incoming[key] !== undefined) {
+        if (typeof incoming[key] !== 'boolean') {
+          res.status(400).json({ message: `Preference "${key}" must be a boolean` });
+          return;
+        }
+        setUpdates[`notificationPreferences.${key}`] = incoming[key] as boolean;
+      }
+    }
+
+    if (Object.keys(setUpdates).length === 0) {
+      res.status(400).json({ message: 'No valid preference fields provided' });
+      return;
+    }
+
+    const updated = await User.findByIdAndUpdate(
+      req.user?.id,
+      { $set: setUpdates },
+      { new: true }
+    ).select('-password');
+
+    if (!updated) {
+      res.status(404).json({ message: 'User not found' });
+      return;
+    }
+
+    res.json({
+      message: 'Notification preferences saved',
+      notificationPreferences: {
+        ...DEFAULT_PREFERENCES,
+        ...(updated.notificationPreferences ?? {}),
+      },
+    });
+  } catch {
+    res.status(500).json({ message: 'Unable to update notification preferences' });
+  }
+});
+
+router.post('/change-password', protect, async (req: AuthRequest, res: Response) => {
+  try {
+    const currentPassword =
+      typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+    const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+
+    if (!currentPassword) {
+      res.status(400).json({ message: 'Current password is required' });
+      return;
+    }
+
+    const strengthError = validatePasswordStrength(newPassword);
+    if (strengthError) {
+      res.status(400).json({ message: strengthError });
+      return;
+    }
+
+    if (currentPassword === newPassword) {
+      res.status(400).json({ message: 'New password must be different from current password' });
+      return;
+    }
+
+    const user = await User.findById(req.user?.id).select('+password');
+    if (!user) {
+      res.status(404).json({ message: 'User not found' });
+      return;
+    }
+
+    const isMatch = await user.comparePassword(currentPassword);
+    if (!isMatch) {
+      res.status(401).json({ message: 'Current password is incorrect' });
+      return;
+    }
+
+    user.password = newPassword;
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
+    await user.save();
+
+    const token = signAuthToken({
+      id: user.id,
+      role: user.role,
+      tokenVersion: user.tokenVersion,
+    });
+
+    res.json({
+      message: 'Password updated successfully',
+      token,
+    });
+  } catch {
+    res.status(500).json({ message: 'Unable to change password right now' });
+  }
+});
+
+router.post('/revoke-sessions', protect, async (req: AuthRequest, res: Response) => {
+  try {
+    const updated = await User.findByIdAndUpdate(
+      req.user?.id,
+      { $inc: { tokenVersion: 1 } },
+      { new: true }
+    ).select('-password');
+
+    if (!updated) {
+      res.status(404).json({ message: 'User not found' });
+      return;
+    }
+
+    const token = signAuthToken({
+      id: updated.id,
+      role: updated.role,
+      tokenVersion: updated.tokenVersion ?? 1,
+    });
+
+    res.json({
+      message: 'All other sessions have been signed out',
+      token,
+      sessionVersion: updated.tokenVersion ?? 1,
+    });
+  } catch {
+    res.status(500).json({ message: 'Unable to revoke sessions' });
   }
 });
 

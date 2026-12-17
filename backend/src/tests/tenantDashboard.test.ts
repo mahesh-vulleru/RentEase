@@ -8,7 +8,9 @@ import { Application } from '../models/Application.js';
 import { Lease } from '../models/Lease.js';
 import { MaintenanceRequest } from '../models/MaintenanceRequest.js';
 import { Payment } from '../models/Payment.js';
+import { SavedProperty } from '../models/SavedProperty.js';
 import { User } from '../models/User.js';
+import { Visit } from '../models/Visit.js';
 import tenantRoutes from '../routes/tenantRoutes.js';
 
 function startTestServer() {
@@ -49,14 +51,22 @@ describe('GET /api/tenant/dashboard', () => {
   const origLeaseFind = Lease.find.bind(Lease);
   const origPaymentFind = Payment.find.bind(Payment);
   const origMaintFind = MaintenanceRequest.find.bind(MaintenanceRequest);
+  const origMaintCreate = MaintenanceRequest.create.bind(MaintenanceRequest);
   const origAppFind = Application.find.bind(Application);
+  const origSavedCount = SavedProperty.countDocuments.bind(SavedProperty);
+  const origSavedFind = SavedProperty.find.bind(SavedProperty);
+  const origVisitFind = Visit.find.bind(Visit);
 
   afterEach(() => {
     User.findById = origUserFindById;
     Lease.find = origLeaseFind;
     Payment.find = origPaymentFind;
     MaintenanceRequest.find = origMaintFind;
+    MaintenanceRequest.create = origMaintCreate;
     Application.find = origAppFind;
+    SavedProperty.countDocuments = origSavedCount;
+    SavedProperty.find = origSavedFind;
+    Visit.find = origVisitFind;
   });
 
   it('rejects unauthenticated requests with 401', async () => {
@@ -97,21 +107,31 @@ describe('GET /api/tenant/dashboard', () => {
     const queriedFilters: Record<string, unknown>[] = [];
 
     User.findById = (() => ({
-      select: (fields: string) => {
-        if (fields === '-password') {
-          return Promise.resolve({
-            id: 'tenant-1',
-            role: 'tenant',
-            email: 'tenant@example.com',
-            name: 'Tenant One',
-            isActive: true,
-          });
-        }
-        return {
-          lean: async () => ({ savedProperties: ['p1', 'p2'] }),
-        };
-      },
+      select: async () => ({
+        id: 'tenant-1',
+        role: 'tenant',
+        email: 'tenant@example.com',
+        name: 'Tenant One',
+        isActive: true,
+      }),
     })) as unknown as typeof User.findById;
+
+    SavedProperty.countDocuments = (async () => 2) as unknown as typeof SavedProperty.countDocuments;
+    SavedProperty.find = (() => mockQueryChain([
+      { _id: 'sp1', property: { _id: 'p1', title: 'Loft 1', price: 2200, status: 'available' } },
+    ])) as unknown as typeof SavedProperty.find;
+    Visit.find = ((filter: Record<string, unknown>) => {
+      queriedFilters.push(filter);
+      return mockQueryChain([
+        {
+          _id: 'v1',
+          visitDate: '2027-01-05T00:00:00.000Z',
+          timeSlot: '10:00 AM',
+          status: 'Confirmed',
+          property: { title: 'Maple Studio' },
+        },
+      ]);
+    }) as unknown as typeof Visit.find;
 
     Lease.find = ((filter: Record<string, unknown>) => {
       queriedFilters.push(filter);
@@ -160,25 +180,82 @@ describe('GET /api/tenant/dashboard', () => {
           activeLeasesCount: number;
           activePropertyTitle: string;
           nextRentDueAmount: number;
+          totalPaidAmount: number;
+          pendingPaymentsCount: number;
           openMaintenanceCount: number;
           applicationsCount: number;
           savedPropertiesCount: number;
+          upcomingVisitsCount: number;
         };
+        savedPreview: unknown[];
+        upcomingVisits: unknown[];
       };
 
       assert.equal(body.overview.activeLeasesCount, 1);
       assert.equal(body.overview.activePropertyTitle, 'Oakwood #3A');
       assert.equal(body.overview.nextRentDueAmount, 2400);
+      assert.equal(body.overview.totalPaidAmount, 2400);
+      assert.equal(body.overview.pendingPaymentsCount, 1);
       assert.equal(body.overview.openMaintenanceCount, 1);
       assert.equal(body.overview.applicationsCount, 1);
       assert.equal(body.overview.savedPropertiesCount, 2);
+      assert.equal(body.overview.upcomingVisitsCount, 1);
+      assert.equal(body.savedPreview.length, 1);
+      assert.equal(body.upcomingVisits.length, 1);
 
       assert.deepEqual(queriedFilters, [
         { tenant: 'tenant-1' },
         { tenant: 'tenant-1' },
         { tenant: 'tenant-1' },
         { applicant: 'tenant-1' },
+        { tenantEmail: 'tenant@example.com', status: { $in: ['Pending', 'Confirmed'] } },
       ]);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('validates and creates quick maintenance requests scoped to tenant', async () => {
+    const token = jwt.sign({ id: 'tenant-1' }, env.jwtSecret, { expiresIn: '1h' });
+    let createdDoc: Record<string, unknown> | undefined;
+
+    User.findById = (() => ({
+      select: async () => ({
+        id: 'tenant-1',
+        role: 'tenant',
+        email: 'tenant@example.com',
+        name: 'Tenant One',
+        isActive: true,
+      }),
+    })) as unknown as typeof User.findById;
+
+    MaintenanceRequest.create = (async (doc: Record<string, unknown>) => {
+      createdDoc = doc;
+      return { _id: 'm-new', ...doc };
+    }) as unknown as typeof MaintenanceRequest.create;
+
+    const { server, baseUrl } = await startTestServer();
+    try {
+      const badRes = await fetch(`${baseUrl}/api/tenant/maintenance`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ title: 'ab', description: 'short' }),
+      });
+      assert.equal(badRes.status, 400);
+
+      const okRes = await fetch(`${baseUrl}/api/tenant/maintenance`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          propertyId: '507f1f77bcf86cd799439099',
+          title: 'Leaking bathroom sink',
+          description: 'Water is dripping steadily beneath the sink trap.',
+          priority: 'high',
+        }),
+      });
+      assert.equal(okRes.status, 201);
+      assert.equal(createdDoc?.tenant, 'tenant-1');
+      assert.equal(createdDoc?.priority, 'high');
     } finally {
       server.close();
     }
