@@ -40,10 +40,12 @@ export interface IUser extends Document {
   }[];
   isActive: boolean;
   suspendedAt?: Date;
+  verificationRole?: 'owner' | 'agent';
   verificationStatus?: 'pending' | 'verified' | 'rejected';
   verificationSubmittedAt?: Date;
   verificationDocuments?: { contentType: string; data: Buffer }[];
   verificationReviews?: {
+    role?: 'owner' | 'agent';
     reviewer: mongoose.Types.ObjectId;
     decision: 'verified' | 'rejected';
     reason?: string;
@@ -112,6 +114,7 @@ const userSchema = new Schema<IUser>(
     ],
     isActive: { type: Boolean, default: true },
     suspendedAt: { type: Date, select: false },
+    verificationRole: { type: String, enum: ['owner', 'agent'], select: false },
     verificationStatus: { type: String, enum: ['pending', 'verified', 'rejected'], select: false },
     verificationSubmittedAt: { type: Date, select: false },
     verificationDocuments: {
@@ -126,6 +129,7 @@ const userSchema = new Schema<IUser>(
       select: false, default: undefined,
       type: [{
         _id: false,
+        role: { type: String, enum: ['owner', 'agent'] },
         reviewer: { type: Schema.Types.ObjectId, ref: 'User', required: true },
         decision: { type: String, enum: ['verified', 'rejected'], required: true },
         reason: { type: String, maxlength: 1000 },
