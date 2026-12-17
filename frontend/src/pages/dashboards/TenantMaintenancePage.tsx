@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { Calendar, CheckCircle2, Wrench, XCircle } from 'lucide-react';
+import { Calendar, CheckCircle2, Star, Wrench, XCircle } from 'lucide-react';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../services/api';
@@ -21,6 +21,7 @@ interface VisitItem {
   timeSlot: string;
   status: string;
   notes?: string;
+  feedback?: { rating: number; comment?: string };
   property?: { _id?: string; title?: string; address?: { city?: string } };
   agent?: { name?: string };
 }
@@ -41,6 +42,12 @@ export function TenantMaintenancePage() {
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [rescheduleId, setRescheduleId] = useState<string | null>(null);
+  const [rescheduleDate, setRescheduleDate] = useState('');
+  const [rescheduleSlot, setRescheduleSlot] = useState('10:00 AM');
+  const [feedbackId, setFeedbackId] = useState<string | null>(null);
+  const [feedbackRating, setFeedbackRating] = useState(5);
+  const [feedbackComment, setFeedbackComment] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -135,6 +142,43 @@ export function TenantMaintenancePage() {
       await loadData();
     } catch (err) {
       setError((err as Error).message || 'Unable to cancel property visit.');
+    }
+  };
+
+  const handleRescheduleVisit = async (id: string) => {
+    setError('');
+    setSuccess('');
+    if (!rescheduleDate) {
+      setError('Please choose a new visit date.');
+      return;
+    }
+    try {
+      await apiFetch(`/tenant/visits/${id}/reschedule`, {
+        method: 'PATCH',
+        body: JSON.stringify({ visitDate: rescheduleDate, timeSlot: rescheduleSlot }),
+      });
+      setRescheduleId(null);
+      setSuccess('Property visit rescheduled.');
+      await loadData();
+    } catch (err) {
+      setError((err as Error).message || 'Unable to reschedule property visit.');
+    }
+  };
+
+  const handleSubmitFeedback = async (id: string) => {
+    setError('');
+    setSuccess('');
+    try {
+      await apiFetch(`/tenant/visits/${id}/feedback`, {
+        method: 'POST',
+        body: JSON.stringify({ rating: feedbackRating, comment: feedbackComment.trim() }),
+      });
+      setFeedbackId(null);
+      setFeedbackComment('');
+      setSuccess('Visit feedback submitted.');
+      await loadData();
+    } catch (err) {
+      setError((err as Error).message || 'Unable to submit visit feedback.');
     }
   };
 
@@ -317,29 +361,114 @@ export function TenantMaintenancePage() {
             ) : (
               <div className="mt-4 divide-y divide-slate-100 text-sm">
                 {visits.map((visit) => (
-                  <div key={visit._id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                    <div>
-                      <p className="font-semibold text-slate-900">
-                        {visit.property?.title ?? 'Property Tour'}
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        {new Date(visit.visitDate).toLocaleDateString()} · {visit.timeSlot}
-                        {visit.agent?.name ? ` · Coordinator: ${visit.agent.name}` : ''}
-                      </p>
+                  <div key={visit._id} className="space-y-2 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-slate-900">
+                          {visit.property?.title ?? 'Property Tour'}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {new Date(visit.visitDate).toLocaleDateString()} · {visit.timeSlot}
+                          {visit.agent?.name ? ` · Coordinator: ${visit.agent.name}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status={visit.status.toLowerCase()} />
+                        {visit.feedback?.rating && (
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">
+                            <Star className="h-3 w-3 fill-current" /> {visit.feedback.rating}
+                          </span>
+                        )}
+                        {visit.status === 'Completed' && !visit.feedback?.rating && (
+                          <button
+                            type="button"
+                            onClick={() => setFeedbackId(feedbackId === visit._id ? null : visit._id)}
+                            className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-100"
+                          >
+                            Rate Visit
+                          </button>
+                        )}
+                        {(visit.status === 'Pending' || visit.status === 'Confirmed') && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRescheduleId(rescheduleId === visit._id ? null : visit._id);
+                                setRescheduleDate(visit.visitDate.slice(0, 10));
+                                setRescheduleSlot(visit.timeSlot || '10:00 AM');
+                              }}
+                              className="rounded-lg border border-indigo-200 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+                            >
+                              Reschedule
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleCancelVisit(visit._id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                              Cancel
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <StatusBadge status={visit.status.toLowerCase()} />
-                      {(visit.status === 'Pending' || visit.status === 'Confirmed') && (
+                    {rescheduleId === visit._id && (
+                      <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2.5">
+                        <input
+                          type="date"
+                          value={rescheduleDate}
+                          onChange={(e) => setRescheduleDate(e.target.value)}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                        />
+                        <select
+                          value={rescheduleSlot}
+                          onChange={(e) => setRescheduleSlot(e.target.value)}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                        >
+                          <option value="10:00 AM">10:00 AM</option>
+                          <option value="12:00 PM">12:00 PM</option>
+                          <option value="02:30 PM">02:30 PM</option>
+                          <option value="04:30 PM">04:30 PM</option>
+                        </select>
                         <button
                           type="button"
-                          onClick={() => void handleCancelVisit(visit._id)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                          onClick={() => void handleRescheduleVisit(visit._id)}
+                          className="rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-700"
                         >
-                          <XCircle className="h-3.5 w-3.5" />
-                          Cancel
+                          Save Time
                         </button>
-                      )}
-                    </div>
+                      </div>
+                    )}
+                    {feedbackId === visit._id && (
+                      <div className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50/60 p-2.5">
+                        <select
+                          value={feedbackRating}
+                          onChange={(e) => setFeedbackRating(Number(e.target.value))}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                        >
+                          {[5, 4, 3, 2, 1].map((n) => (
+                            <option key={n} value={n}>
+                              {n} Star{n > 1 ? 's' : ''}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          value={feedbackComment}
+                          onChange={(e) => setFeedbackComment(e.target.value)}
+                          placeholder="Optional tour feedback..."
+                          className="min-w-[160px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleSubmitFeedback(visit._id)}
+                          className="rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-700"
+                        >
+                          Submit Rating
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

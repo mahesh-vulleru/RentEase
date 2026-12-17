@@ -794,6 +794,136 @@ router.patch(
   }
 );
 
+router.patch(
+  '/visits/:id/reschedule',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid visit identifier' });
+        return;
+      }
+
+      const rawDate = typeof req.body?.visitDate === 'string' ? req.body.visitDate.trim() : '';
+      const visitDate = new Date(rawDate);
+      if (!rawDate || Number.isNaN(visitDate.getTime())) {
+        res.status(400).json({ message: 'Please choose a valid visit date' });
+        return;
+      }
+      const todayStart = new Date();
+      todayStart.setUTCHours(0, 0, 0, 0);
+      if (visitDate.getTime() < todayStart.getTime()) {
+        res.status(400).json({ message: 'Visit date cannot be in the past' });
+        return;
+      }
+
+      const timeSlot = typeof req.body?.timeSlot === 'string' ? req.body.timeSlot.trim() : '';
+      if (timeSlot.length < 3 || timeSlot.length > 50) {
+        res.status(400).json({ message: 'Please provide a valid time slot' });
+        return;
+      }
+
+      const visit = await Visit.findById(id);
+      if (!visit) {
+        res.status(404).json({ message: 'Visit not found' });
+        return;
+      }
+
+      if (
+        req.user!.role !== 'admin' &&
+        visit.tenantEmail.toLowerCase() !== req.user!.email.toLowerCase()
+      ) {
+        res.status(403).json({ message: 'Forbidden: cannot reschedule another tenant visit' });
+        return;
+      }
+
+      if (visit.status !== 'Pending' && visit.status !== 'Confirmed') {
+        res.status(400).json({ message: 'Only pending or confirmed visits can be rescheduled' });
+        return;
+      }
+
+      visit.visitDate = visitDate;
+      visit.timeSlot = timeSlot;
+      visit.status = 'Pending';
+      visit.history.push({
+        status: 'Pending',
+        changedBy: new Types.ObjectId(req.user!.id),
+        changedAt: new Date(),
+        note: `Rescheduled by tenant to ${rawDate} ${timeSlot}`,
+      });
+      await visit.save();
+
+      res.json({ message: 'Property visit rescheduled', visit });
+    } catch {
+      res.status(500).json({ message: 'Unable to reschedule property visit' });
+    }
+  }
+);
+
+router.post(
+  '/visits/:id/feedback',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid visit identifier' });
+        return;
+      }
+
+      const rating = Number(req.body?.rating);
+      const comment = typeof req.body?.comment === 'string' ? req.body.comment.trim() : '';
+
+      if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+        res.status(400).json({ message: 'Rating must be a whole number from 1 to 5' });
+        return;
+      }
+      if (comment.length > 400) {
+        res.status(400).json({ message: 'Feedback comment must be 400 characters or fewer' });
+        return;
+      }
+
+      const visit = await Visit.findById(id);
+      if (!visit) {
+        res.status(404).json({ message: 'Visit not found' });
+        return;
+      }
+
+      if (
+        req.user!.role !== 'admin' &&
+        visit.tenantEmail.toLowerCase() !== req.user!.email.toLowerCase()
+      ) {
+        res.status(403).json({ message: 'Forbidden: cannot rate another tenant visit' });
+        return;
+      }
+
+      if (visit.status !== 'Completed') {
+        res.status(400).json({ message: 'Feedback can only be submitted for completed visits' });
+        return;
+      }
+
+      if (visit.feedback?.rating) {
+        res.status(409).json({ message: 'Feedback has already been submitted for this visit' });
+        return;
+      }
+
+      visit.feedback = {
+        rating,
+        ...(comment ? { comment } : {}),
+        submittedAt: new Date(),
+      };
+      await visit.save();
+
+      res.json({ message: 'Visit feedback submitted', visit });
+    } catch {
+      res.status(500).json({ message: 'Unable to submit visit feedback' });
+    }
+  }
+);
+
 router.get(
   '/activity',
   protect,
