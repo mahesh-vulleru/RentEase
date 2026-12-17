@@ -28,6 +28,12 @@ export interface IUser extends Document {
     relationship?: string;
     phone?: string;
   };
+  housingPreferences?: {
+    preferredCity?: string;
+    maxBudget?: number;
+    minBedrooms?: number;
+    petFriendly?: boolean;
+  };
   isActive: boolean;
   tokenVersion: number;
   passwordChangedAt?: Date;
@@ -65,6 +71,12 @@ const userSchema = new Schema<IUser>(
       name: { type: String, trim: true, maxlength: 100 },
       relationship: { type: String, trim: true, maxlength: 60 },
       phone: { type: String, trim: true, maxlength: 20 },
+    },
+    housingPreferences: {
+      preferredCity: { type: String, trim: true, maxlength: 80 },
+      maxBudget: { type: Number, min: 0 },
+      minBedrooms: { type: Number, min: 0, max: 20 },
+      petFriendly: { type: Boolean, default: false },
     },
     isActive: { type: Boolean, default: true },
     tokenVersion: { type: Number, default: 0 },

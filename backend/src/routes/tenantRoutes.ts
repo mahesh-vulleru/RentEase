@@ -1154,4 +1154,100 @@ router.put(
   }
 );
 
+router.get(
+  '/preferences',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const userDoc = await User.findById(req.user!.id).select('housingPreferences').lean();
+      const prefs = userDoc?.housingPreferences ?? {};
+
+      const propFilter: Record<string, unknown> = { status: 'available' };
+      if (prefs.preferredCity) {
+        propFilter['address.city'] = {
+          $regex: prefs.preferredCity.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+          $options: 'i',
+        };
+      }
+      if (typeof prefs.maxBudget === 'number' && prefs.maxBudget > 0) {
+        propFilter.price = { $lte: prefs.maxBudget };
+      }
+      if (typeof prefs.minBedrooms === 'number' && prefs.minBedrooms > 0) {
+        propFilter.bedrooms = { $gte: prefs.minBedrooms };
+      }
+
+      const matches = await Property.find(propFilter)
+        .select('title address price bedrooms bathrooms status')
+        .sort({ price: 1 })
+        .limit(3)
+        .lean();
+
+      res.json({
+        housingPreferences: {
+          preferredCity: prefs.preferredCity ?? '',
+          maxBudget: prefs.maxBudget ?? 0,
+          minBedrooms: prefs.minBedrooms ?? 1,
+          petFriendly: Boolean(prefs.petFriendly),
+        },
+        matches,
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to load housing preferences' });
+    }
+  }
+);
+
+router.put(
+  '/preferences',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const preferredCity =
+        typeof req.body?.preferredCity === 'string' ? req.body.preferredCity.trim() : '';
+      const maxBudget = req.body?.maxBudget !== undefined ? Number(req.body.maxBudget) : 0;
+      const minBedrooms = req.body?.minBedrooms !== undefined ? Number(req.body.minBedrooms) : 1;
+      const petFriendly = Boolean(req.body?.petFriendly);
+
+      if (preferredCity.length > 80) {
+        res.status(400).json({ message: 'Preferred city must be 80 characters or fewer' });
+        return;
+      }
+      if (!Number.isFinite(maxBudget) || maxBudget < 0) {
+        res.status(400).json({ message: 'Max budget must be 0 or greater' });
+        return;
+      }
+      if (!Number.isInteger(minBedrooms) || minBedrooms < 0 || minBedrooms > 20) {
+        res.status(400).json({ message: 'Minimum bedrooms must be between 0 and 20' });
+        return;
+      }
+
+      const updated = await User.findByIdAndUpdate(
+        req.user!.id,
+        {
+          $set: {
+            housingPreferences: { preferredCity, maxBudget, minBedrooms, petFriendly },
+          },
+        },
+        { new: true }
+      )
+        .select('housingPreferences')
+        .lean();
+
+      res.json({
+        message: 'Housing preferences updated',
+        housingPreferences: updated?.housingPreferences ?? {
+          preferredCity,
+          maxBudget,
+          minBedrooms,
+          petFriendly,
+        },
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to save housing preferences' });
+    }
+  }
+);
+
 export default router;
