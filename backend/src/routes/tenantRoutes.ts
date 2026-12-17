@@ -8,12 +8,14 @@ import { MaintenanceRequest } from '../models/MaintenanceRequest.js';
 import { Payment } from '../models/Payment.js';
 import { Property } from '../models/Property.js';
 import { SavedProperty } from '../models/SavedProperty.js';
+import { User } from '../models/User.js';
 import { Visit } from '../models/Visit.js';
 
 const router = Router();
 const MAINTENANCE_PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
 const MAINTENANCE_STATUSES = ['open', 'in_progress', 'resolved', 'closed'] as const;
 const PAYMENT_METHODS = ['card', 'bank_transfer', 'ach', 'cash'] as const;
+const ACTIVITY_CATEGORIES = ['payment', 'application', 'maintenance', 'visit'] as const;
 
 router.get('/dashboard', protect, authorize('tenant', 'admin'), async (req: AuthRequest, res: Response) => {
   try {
@@ -781,6 +783,146 @@ router.patch(
       });
     } catch {
       res.status(500).json({ message: 'Unable to cancel property visit' });
+    }
+  }
+);
+
+router.get(
+  '/activity',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const tenantId = req.user!.id;
+      const tenantEmail = req.user!.email.toLowerCase();
+      const categoryFilter =
+        typeof req.query.category === 'string' ? req.query.category.trim().toLowerCase() : '';
+
+      if (
+        categoryFilter &&
+        !ACTIVITY_CATEGORIES.includes(categoryFilter as (typeof ACTIVITY_CATEGORIES)[number])
+      ) {
+        res.status(400).json({ message: 'Invalid activity category filter' });
+        return;
+      }
+
+      const [userDoc, payments, applications, maintenanceRequests, visits] = await Promise.all([
+        User.findById(tenantId).select('notificationPreferences').lean(),
+        Payment.find({ tenant: tenantId }).sort({ updatedAt: -1, dueDate: -1 }).limit(5).lean(),
+        Application.find({ applicant: tenantId })
+          .populate('property', 'title')
+          .sort({ updatedAt: -1 })
+          .limit(5)
+          .lean(),
+        MaintenanceRequest.find({ tenant: tenantId }).sort({ updatedAt: -1 }).limit(5).lean(),
+        Visit.find({ tenantEmail })
+          .populate('property', 'title')
+          .sort({ updatedAt: -1 })
+          .limit(5)
+          .lean(),
+      ]);
+
+      const prefs = {
+        paymentReminders: true,
+        applicationAlerts: true,
+        maintenanceUpdates: true,
+        ...(userDoc?.notificationPreferences ?? {}),
+      };
+
+      interface ActivityItem {
+        id: string;
+        category: 'payment' | 'application' | 'maintenance' | 'visit';
+        severity: 'info' | 'warning' | 'success' | 'urgent';
+        title: string;
+        detail: string;
+        link: string;
+        timestamp: string;
+      }
+
+      const items: ActivityItem[] = [];
+
+      if (prefs.paymentReminders) {
+        for (const p of payments) {
+          const ts = p.paidDate ?? p.updatedAt ?? p.dueDate;
+          items.push({
+            id: `pay-${String(p._id)}`,
+            category: 'payment',
+            severity: p.status === 'overdue' ? 'urgent' : p.status === 'pending' ? 'warning' : 'success',
+            title:
+              p.status === 'paid'
+                ? `Rent payment of $${p.amount.toLocaleString()} confirmed`
+                : `Rent invoice of $${p.amount.toLocaleString()} is ${p.status}`,
+            detail: `Due ${new Date(p.dueDate).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })}`,
+            link: '/dashboard/tenant/payments',
+            timestamp: new Date(ts).toISOString(),
+          });
+        }
+      }
+
+      if (prefs.applicationAlerts) {
+        for (const app of applications) {
+          const propTitle = (app.property as { title?: string } | undefined)?.title ?? 'Property';
+          items.push({
+            id: `app-${String(app._id)}`,
+            category: 'application',
+            severity:
+              app.status === 'approved'
+                ? 'success'
+                : app.status === 'rejected'
+                ? 'urgent'
+                : 'info',
+            title: `Application for ${propTitle}`,
+            detail: `Status: ${app.status.replace(/_/g, ' ')}`,
+            link: '/dashboard/tenant/applications',
+            timestamp: new Date(app.updatedAt ?? app.createdAt).toISOString(),
+          });
+        }
+      }
+
+      if (prefs.maintenanceUpdates) {
+        for (const reqItem of maintenanceRequests) {
+          items.push({
+            id: `maint-${String(reqItem._id)}`,
+            category: 'maintenance',
+            severity:
+              reqItem.status === 'resolved' || reqItem.status === 'closed'
+                ? 'success'
+                : reqItem.priority === 'urgent' || reqItem.priority === 'high'
+                ? 'warning'
+                : 'info',
+            title: reqItem.title,
+            detail: `Priority: ${reqItem.priority} · Status: ${reqItem.status.replace(/_/g, ' ')}`,
+            link: '/dashboard/tenant/maintenance',
+            timestamp: new Date(reqItem.updatedAt ?? reqItem.createdAt).toISOString(),
+          });
+        }
+      }
+
+      for (const v of visits) {
+        const propTitle = (v.property as { title?: string } | undefined)?.title ?? 'Property Tour';
+        items.push({
+          id: `visit-${String(v._id)}`,
+          category: 'visit',
+          severity: v.status === 'Confirmed' ? 'success' : v.status === 'Cancelled' ? 'warning' : 'info',
+          title: `Visit: ${propTitle}`,
+          detail: `${new Date(v.visitDate).toLocaleDateString('en-US', { month: 'short', day: '2-digit' })} at ${v.timeSlot} (${v.status})`,
+          link: '/dashboard/tenant/maintenance',
+          timestamp: new Date(v.updatedAt ?? v.createdAt ?? v.visitDate).toISOString(),
+        });
+      }
+
+      const filtered = categoryFilter
+        ? items.filter((item) => item.category === categoryFilter)
+        : items;
+
+      filtered.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
+      res.json({
+        activity: filtered.slice(0, 12),
+        preferencesApplied: prefs,
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to load tenant activity feed' });
     }
   }
 );

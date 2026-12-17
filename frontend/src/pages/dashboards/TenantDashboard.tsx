@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Bell,
   Calendar,
   CreditCard,
   FileText,
@@ -11,6 +12,7 @@ import {
   Settings,
   UserCircle,
   Wrench,
+  X,
 } from 'lucide-react';
 import { Property } from '../../types';
 import { StatCard } from '../../components/shared/StatCard';
@@ -73,6 +75,16 @@ interface TenantDashboardData {
   }[];
 }
 
+interface ActivityItem {
+  id: string;
+  category: 'payment' | 'application' | 'maintenance' | 'visit';
+  severity: 'info' | 'warning' | 'success' | 'urgent';
+  title: string;
+  detail: string;
+  link: string;
+  timestamp: string;
+}
+
 function formatDate(iso?: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -108,6 +120,10 @@ export function TenantDashboard() {
   const [visitNotes, setVisitNotes] = useState('');
   const [submittingVisit, setSubmittingVisit] = useState(false);
 
+  const [activity, setActivity] = useState<ActivityItem[]>([]);
+  const [activityCategory, setActivityCategory] = useState<'all' | 'payment' | 'application' | 'maintenance' | 'visit'>('all');
+  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
+
   const loadDashboard = useCallback(async () => {
     if (!token) {
       setLoading(false);
@@ -140,8 +156,12 @@ export function TenantDashboard() {
     setLoading(true);
     setError('');
     try {
-      const res = await apiFetch<TenantDashboardData>('/tenant/dashboard');
+      const [res, actRes] = await Promise.all([
+        apiFetch<TenantDashboardData>('/tenant/dashboard'),
+        apiFetch<{ activity: ActivityItem[] }>('/tenant/activity').catch(() => ({ activity: [] })),
+      ]);
       setData(res);
+      setActivity(actRes.activity ?? []);
     } catch (err) {
       setError((err as Error).message || 'Unable to load tenant dashboard.');
     } finally {
@@ -234,6 +254,16 @@ export function TenantDashboard() {
   };
 
   const overview = data?.overview;
+  const visibleActivity = activity
+    .filter((item) => !dismissedIds.includes(item.id))
+    .filter((item) => activityCategory === 'all' || item.category === activityCategory);
+
+  const severityStyles: Record<ActivityItem['severity'], string> = {
+    urgent: 'border-rose-200 bg-rose-50/70 text-rose-800',
+    warning: 'border-amber-200 bg-amber-50/70 text-amber-800',
+    success: 'border-emerald-200 bg-emerald-50/70 text-emerald-800',
+    info: 'border-slate-200 bg-slate-50 text-slate-700',
+  };
 
   return (
     <div className="space-y-6">
@@ -631,6 +661,58 @@ export function TenantDashboard() {
                 </p>
               )}
             </div>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Bell className="h-5 w-5 text-indigo-600" />
+                <h2 className="text-base font-semibold text-slate-900">Alerts & Activity Feed</h2>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(['all', 'payment', 'application', 'maintenance', 'visit'] as const).map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setActivityCategory(cat)}
+                    className={`rounded-full px-2.5 py-1 text-xs font-medium capitalize transition ${
+                      activityCategory === cat
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {visibleActivity.length > 0 ? (
+              <div className="mt-4 space-y-2">
+                {visibleActivity.map((item) => (
+                  <div
+                    key={item.id}
+                    className={`flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-sm ${severityStyles[item.severity]}`}
+                  >
+                    <Link to={item.link} className="min-w-0 flex-1 hover:underline">
+                      <p className="truncate font-medium">{item.title}</p>
+                      <p className="text-xs opacity-80">
+                        {item.detail} · {formatDate(item.timestamp)}
+                      </p>
+                    </Link>
+                    <button
+                      type="button"
+                      aria-label="Dismiss notification"
+                      onClick={() => setDismissedIds((prev) => [...prev, item.id])}
+                      className="rounded p-1 opacity-60 hover:opacity-100"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-4 text-sm text-slate-500">No notifications or recent activity in this category.</p>
+            )}
           </div>
         </>
       )}
