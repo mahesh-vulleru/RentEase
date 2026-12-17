@@ -58,7 +58,7 @@ export interface IUser extends Document {
   resetPasswordTokenHash?: string;
   resetPasswordExpiresAt?: Date;
   adminHistory?: {
-    action: 'created' | 'updated' | 'activate' | 'suspend' | 'restore' | 'roleChanged';
+    action: 'created' | 'updated' | 'activate' | 'suspend' | 'restore' | 'roleChanged' | 'supportNote';
     previousRole?: UserRole;
     newRole?: UserRole;
     previousStatus?: 'active' | 'inactive' | 'suspended';
@@ -147,7 +147,7 @@ const userSchema = new Schema<IUser>(
       default: undefined,
       type: [{
         _id: false,
-        action: { type: String, enum: ['created', 'updated', 'activate', 'suspend', 'restore', 'roleChanged'], required: true },
+        action: { type: String, enum: ['created', 'updated', 'activate', 'suspend', 'restore', 'roleChanged', 'supportNote'], required: true },
         previousRole: { type: String, enum: USER_ROLES },
         newRole: { type: String, enum: USER_ROLES },
         previousStatus: { type: String, enum: ['active', 'inactive', 'suspended'] },

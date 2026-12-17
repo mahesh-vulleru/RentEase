@@ -37,6 +37,7 @@ const roleNavItems: Record<UserRole, NavItem[]> = {
   admin: [
     { label: 'Dashboard', to: '/dashboard/admin', icon: ShieldCheck, end: true },
     { label: 'User Management', to: '/dashboard/admin/users', icon: Users },
+    { label: 'Tenant Support', to: '/dashboard/admin/tenant-support', icon: MessageSquare },
     { label: 'Owner Verification', to: '/dashboard/admin/owner-verifications', icon: ShieldCheck },
     { label: 'Agent Verification', to: '/dashboard/admin/agent-verifications', icon: ShieldCheck },
     { label: 'Property Management', to: '/dashboard/admin/properties', icon: Building2 },
