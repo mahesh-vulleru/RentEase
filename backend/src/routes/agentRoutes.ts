@@ -5,8 +5,11 @@ import { Application } from '../models/Application.js';
 import { Lease } from '../models/Lease.js';
 import { MaintenanceRequest } from '../models/MaintenanceRequest.js';
 import { Lead, LeadStatus } from '../models/Lead.js';
+import { Visit, VisitStatus } from '../models/Visit.js';
 
 const VALID_LEAD_STATUSES: LeadStatus[] = ['New', 'Contacted', 'Interested', 'Converted', 'Lost'];
+const VALID_VISIT_STATUSES: VisitStatus[] = ['Pending', 'Confirmed', 'Cancelled', 'Completed'];
+const VALID_TIME_SLOTS = ['09:00 AM', '10:30 AM', '01:00 PM', '03:00 PM', '05:00 PM'];
 
 const router = Router();
 
@@ -276,6 +279,178 @@ router.patch('/leads/:id', protect, authorize('agent'), async (req: AuthRequest,
     }
 
     res.json({ lead });
+  } catch (error) {
+    res.status(400).json({ message: (error as Error).message });
+  }
+});
+
+router.get('/visits', protect, authorize('agent'), async (req: AuthRequest, res: Response) => {
+  try {
+    const agentId = req.user!.id;
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+    const date = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+
+    const filter: Record<string, unknown> = { agent: agentId };
+    if (status && VALID_VISIT_STATUSES.includes(status as VisitStatus)) {
+      filter.status = status;
+    }
+    if (date) {
+      const start = new Date(date);
+      if (!Number.isNaN(start.getTime())) {
+        const end = new Date(start);
+        end.setDate(end.getDate() + 1);
+        filter.visitDate = { $gte: start, $lt: end };
+      }
+    }
+    if (search) {
+      const regex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      filter.$or = [{ tenantName: regex }, { tenantEmail: regex }, { timeSlot: regex }];
+    }
+
+    const [visits, total] = await Promise.all([
+      Visit.find(filter)
+        .populate('property', 'title address.city address.street price')
+        .sort({ visitDate: 1, timeSlot: 1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      Visit.countDocuments(filter),
+    ]);
+
+    res.json({
+      visits,
+      availableTimeSlots: VALID_TIME_SLOTS,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ message: (error as Error).message });
+  }
+});
+
+router.get('/visits/:id', protect, authorize('agent'), async (req: AuthRequest, res: Response) => {
+  try {
+    const visit = await Visit.findOne({ _id: req.params.id, agent: req.user!.id })
+      .populate('property', 'title address price')
+      .lean();
+    if (!visit) {
+      res.status(404).json({ message: 'Visit not found' });
+      return;
+    }
+    res.json({ visit });
+  } catch (error) {
+    res.status(500).json({ message: (error as Error).message });
+  }
+});
+
+router.post('/visits', protect, authorize('agent'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { property, tenantName, tenantEmail, tenantPhone, visitDate, timeSlot, status, notes } =
+      req.body as Record<string, unknown>;
+
+    if (!property || typeof tenantName !== 'string' || !tenantName.trim() || typeof tenantEmail !== 'string' || !tenantEmail.includes('@')) {
+      res.status(400).json({ message: 'Property, valid tenant name, and tenant email are required' });
+      return;
+    }
+    if (typeof timeSlot !== 'string' || !VALID_TIME_SLOTS.includes(timeSlot)) {
+      res.status(400).json({ message: 'Invalid time slot' });
+      return;
+    }
+    const parsedDate = new Date(String(visitDate));
+    if (!visitDate || Number.isNaN(parsedDate.getTime())) {
+      res.status(400).json({ message: 'Valid visit date is required' });
+      return;
+    }
+
+    const assignedProperty = await Property.findOne({ _id: property, agent: req.user!.id }).lean();
+    if (!assignedProperty) {
+      res.status(403).json({ message: 'Property is not assigned to you' });
+      return;
+    }
+
+    const targetStatus: VisitStatus =
+      status && VALID_VISIT_STATUSES.includes(status as VisitStatus) ? (status as VisitStatus) : 'Pending';
+
+    if (targetStatus === 'Confirmed') {
+      const conflict = await Visit.findOne({
+        property,
+        visitDate: parsedDate,
+        timeSlot,
+        status: 'Confirmed',
+      }).lean();
+      if (conflict) {
+        res.status(409).json({ message: 'Conflicting confirmed visit already exists for this slot' });
+        return;
+      }
+    }
+
+    const visit = await Visit.create({
+      agent: req.user!.id,
+      property,
+      tenantName: tenantName.trim(),
+      tenantEmail: tenantEmail.trim().toLowerCase(),
+      tenantPhone: typeof tenantPhone === 'string' ? tenantPhone.trim() : undefined,
+      visitDate: parsedDate,
+      timeSlot,
+      status: targetStatus,
+      notes: typeof notes === 'string' ? notes.trim() : undefined,
+      history: [{ status: targetStatus, changedBy: req.user!.id, changedAt: new Date(), note: 'Visit scheduled' }],
+    });
+
+    res.status(201).json({ visit });
+  } catch (error) {
+    res.status(400).json({ message: (error as Error).message });
+  }
+});
+
+router.patch('/visits/:id', protect, authorize('agent'), async (req: AuthRequest, res: Response) => {
+  try {
+    const existing = await Visit.findOne({ _id: req.params.id, agent: req.user!.id });
+    if (!existing) {
+      res.status(404).json({ message: 'Visit not found' });
+      return;
+    }
+
+    const nextStatus = req.body.status as VisitStatus | undefined;
+    if (nextStatus && !VALID_VISIT_STATUSES.includes(nextStatus)) {
+      res.status(400).json({ message: 'Invalid visit status' });
+      return;
+    }
+
+    if (nextStatus === 'Confirmed') {
+      const conflict = await Visit.findOne({
+        _id: { $ne: existing._id },
+        property: existing.property,
+        visitDate: existing.visitDate,
+        timeSlot: existing.timeSlot,
+        status: 'Confirmed',
+      }).lean();
+      if (conflict) {
+        res.status(409).json({ message: 'Conflicting confirmed visit already exists for this slot' });
+        return;
+      }
+    }
+
+    if (nextStatus) existing.status = nextStatus;
+    if (req.body.notes !== undefined) existing.notes = String(req.body.notes);
+    if (nextStatus) {
+      existing.history.push({
+        status: nextStatus,
+        changedBy: req.user!.id as unknown as typeof existing.agent,
+        changedAt: new Date(),
+        note: typeof req.body.note === 'string' ? req.body.note : `Status updated to ${nextStatus}`,
+      });
+    }
+
+    await existing.save();
+    res.json({ visit: existing });
   } catch (error) {
     res.status(400).json({ message: (error as Error).message });
   }
