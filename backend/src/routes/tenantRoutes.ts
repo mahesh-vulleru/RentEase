@@ -16,6 +16,8 @@ const MAINTENANCE_PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
 const MAINTENANCE_STATUSES = ['open', 'in_progress', 'resolved', 'closed'] as const;
 const PAYMENT_METHODS = ['card', 'bank_transfer', 'ach', 'cash'] as const;
 const ACTIVITY_CATEGORIES = ['payment', 'application', 'maintenance', 'visit'] as const;
+const RENEWAL_ACTIONS = ['renew', 'move_out'] as const;
+const ALLOWED_RENEWAL_TERMS = [6, 12, 24] as const;
 
 router.get('/dashboard', protect, authorize('tenant', 'admin'), async (req: AuthRequest, res: Response) => {
   try {
@@ -923,6 +925,79 @@ router.get(
       });
     } catch {
       res.status(500).json({ message: 'Unable to load tenant activity feed' });
+    }
+  }
+);
+
+router.post(
+  '/leases/:id/renewal-request',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const leaseId = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(leaseId)) {
+        res.status(400).json({ message: 'Invalid lease identifier' });
+        return;
+      }
+
+      const action = typeof req.body?.action === 'string' ? req.body.action.trim().toLowerCase() : '';
+      if (!RENEWAL_ACTIONS.includes(action as (typeof RENEWAL_ACTIONS)[number])) {
+        res.status(400).json({ message: 'Action must be either renew or move_out' });
+        return;
+      }
+
+      const termMonths = req.body?.termMonths !== undefined ? Number(req.body.termMonths) : 12;
+      if (
+        action === 'renew' &&
+        !ALLOWED_RENEWAL_TERMS.includes(termMonths as (typeof ALLOWED_RENEWAL_TERMS)[number])
+      ) {
+        res.status(400).json({ message: 'Renewal term must be 6, 12, or 24 months' });
+        return;
+      }
+
+      const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+      if (note.length > 500) {
+        res.status(400).json({ message: 'Note must be 500 characters or fewer' });
+        return;
+      }
+
+      const lease = await Lease.findById(leaseId);
+      if (!lease) {
+        res.status(404).json({ message: 'Lease not found' });
+        return;
+      }
+
+      if (req.user!.role !== 'admin' && String(lease.tenant) !== req.user!.id) {
+        res.status(403).json({ message: 'Forbidden: cannot modify another tenant lease' });
+        return;
+      }
+
+      if (lease.status !== 'active') {
+        res.status(400).json({ message: 'Renewal or move-out requests require an active lease' });
+        return;
+      }
+
+      if (lease.renewalStatus === 'requested' || lease.renewalStatus === 'move_out_notice') {
+        res.status(409).json({ message: 'A renewal or move-out request is already pending for this lease' });
+        return;
+      }
+
+      lease.renewalStatus = action === 'renew' ? 'requested' : 'move_out_notice';
+      lease.renewalTermMonths = action === 'renew' ? termMonths : undefined;
+      lease.renewalNote = note || undefined;
+      lease.renewalRequestedAt = new Date();
+      await lease.save();
+
+      res.json({
+        message:
+          action === 'renew'
+            ? `Lease renewal request for ${termMonths} months submitted`
+            : 'Move-out notice submitted',
+        lease,
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to submit lease request' });
     }
   }
 );
