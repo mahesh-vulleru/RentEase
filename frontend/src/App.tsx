@@ -19,6 +19,7 @@ import { TenantMaintenancePage } from './pages/dashboards/TenantMaintenancePage'
 import { TenantPaymentsPage } from './pages/dashboards/TenantPaymentsPage';
 import { TenantSettingsPage } from './pages/dashboards/TenantSettingsPage';
 import { OwnerDashboard } from './pages/dashboards/OwnerDashboard';
+import { OwnerPropertiesPage } from './pages/dashboards/OwnerPropertiesPage';
 import { AgentDashboard } from './pages/dashboards/AgentDashboard';
 import { AgentPropertiesPage } from './pages/dashboards/AgentPropertiesPage';
 import { AgentLeadsPage } from './pages/dashboards/AgentLeadsPage';
@@ -69,7 +70,7 @@ export default function App() {
           <Route element={<ProtectedRoute allowedRoles={['owner', 'admin']} />}>
             <Route element={<DashboardLayout />}>
               <Route path="/dashboard/owner" element={<OwnerDashboard />} />
-              <Route path="/dashboard/owner/properties" element={<PlaceholderPage title="My Properties" />} />
+              <Route path="/dashboard/owner/properties" element={<OwnerPropertiesPage />} />
               <Route path="/dashboard/owner/properties/new" element={<PlaceholderPage title="Add Property" />} />
               <Route path="/dashboard/owner/tenants" element={<PlaceholderPage title="Tenants" />} />
               <Route path="/dashboard/owner/bookings" element={<PlaceholderPage title="Bookings & Enquiries" />} />
