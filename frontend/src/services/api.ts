@@ -1,3 +1,5 @@
+import type { CreatePropertyPayload, Property } from '../types';
+
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -19,4 +21,11 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   }
 
   return response.json() as Promise<T>;
+}
+
+export async function createProperty(payload: CreatePropertyPayload): Promise<{ property: Property }> {
+  return apiFetch<{ property: Property }>('/properties', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
