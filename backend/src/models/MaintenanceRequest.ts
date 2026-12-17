@@ -11,6 +11,7 @@ export interface IMaintenanceRequest extends Document {
   description: string;
   priority: MaintenancePriority;
   status: MaintenanceStatus;
+  photos?: string[];
   resolvedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -33,6 +34,7 @@ const maintenanceRequestSchema = new Schema<IMaintenanceRequest>(
       enum: ['open', 'in_progress', 'resolved', 'closed'],
       default: 'open',
     },
+    photos: { type: [String], default: [] },
     resolvedAt: { type: Date },
   },
   { timestamps: true }

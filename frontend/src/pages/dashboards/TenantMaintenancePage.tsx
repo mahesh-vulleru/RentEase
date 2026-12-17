@@ -1,5 +1,5 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { Calendar, CheckCircle2, Star, Wrench, XCircle } from 'lucide-react';
+import { ChangeEvent, FormEvent, useCallback, useEffect, useState } from 'react';
+import { Calendar, Camera, CheckCircle2, Star, Wrench, XCircle } from 'lucide-react';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../services/api';
@@ -11,6 +11,7 @@ interface MaintenanceItem {
   description: string;
   priority: string;
   status: string;
+  photos?: string[];
   createdAt: string;
   property?: { _id?: string; title?: string };
 }
@@ -39,6 +40,7 @@ export function TenantMaintenancePage() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<'low' | 'medium' | 'high' | 'urgent'>('medium');
+  const [photos, setPhotos] = useState<string[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -85,6 +87,27 @@ export function TenantMaintenancePage() {
     void loadData();
   }, [loadData]);
 
+  const handlePhotoSelect = (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    if (photos.length + files.length > 5) {
+      setError('You can attach up to 5 photos per maintenance request.');
+      return;
+    }
+    for (const file of files) {
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 450 * 1024) {
+        setError('Each photo must be PNG, JPG, or WebP under 450 KB.');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setPhotos((prev) => [...prev.slice(0, 4), reader.result as string]);
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
@@ -108,10 +131,12 @@ export function TenantMaintenancePage() {
           title: title.trim(),
           description: description.trim(),
           priority,
+          photos,
         }),
       });
       setTitle('');
       setDescription('');
+      setPhotos([]);
       setSuccess('Maintenance request submitted.');
       await loadData();
     } catch (err) {
@@ -281,6 +306,36 @@ export function TenantMaintenancePage() {
               />
             </div>
 
+            <div>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                <Camera className="h-3.5 w-3.5" />
+                Attach Photos ({photos.length}/5)
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  multiple
+                  onChange={handlePhotoSelect}
+                  className="hidden"
+                />
+              </label>
+              {photos.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {photos.map((src, idx) => (
+                    <div key={idx} className="relative h-12 w-12 overflow-hidden rounded border border-slate-200">
+                      <img src={src} alt={`Attachment ${idx + 1}`} className="h-full w-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                        className="absolute right-0 top-0 bg-slate-900/70 px-1 text-[10px] text-white"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <button
               type="submit"
               disabled={submitting || !token}
@@ -328,6 +383,18 @@ export function TenantMaintenancePage() {
                         <span className="capitalize">{item.priority}</span>
                       </p>
                       <p className="mt-1 text-xs text-slate-600">{item.description}</p>
+                      {item.photos && item.photos.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {item.photos.map((src, idx) => (
+                            <img
+                              key={idx}
+                              src={src}
+                              alt={`Issue ${idx + 1}`}
+                              className="h-10 w-10 rounded border border-slate-200 object-cover"
+                            />
+                          ))}
+                        </div>
+                      )}
                     </div>
                     <div className="flex items-center gap-2">
                       <StatusBadge status={item.status} />
