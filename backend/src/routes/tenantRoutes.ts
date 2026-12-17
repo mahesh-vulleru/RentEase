@@ -503,6 +503,13 @@ router.get(
         .filter((p) => p.status === 'overdue')
         .reduce((sum, p) => sum + (p.amount || 0), 0);
 
+      const totalDepositHeld = leases
+        .filter((l) => (l.depositStatus ?? 'held') !== 'refunded')
+        .reduce((sum, l) => sum + (l.securityDeposit || 0), 0);
+      const totalDepositRefunded = leases
+        .filter((l) => l.depositStatus === 'refunded')
+        .reduce((sum, l) => sum + (l.securityDeposit || 0), 0);
+
       res.json({
         leases,
         payments,
@@ -510,6 +517,8 @@ router.get(
           totalPaid,
           totalPending,
           totalOverdue,
+          totalDepositHeld,
+          totalDepositRefunded,
         },
       });
     } catch {

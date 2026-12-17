@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CreditCard, Download, FileText, Printer, RefreshCw, Receipt, X } from 'lucide-react';
+import { CreditCard, Download, FileText, Printer, RefreshCw, Receipt, ShieldCheck, X } from 'lucide-react';
 import { StatCard } from '../../components/shared/StatCard';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
@@ -11,6 +11,9 @@ interface LeaseRecord {
   endDate: string;
   monthlyRent: number;
   securityDeposit: number;
+  depositStatus?: 'held' | 'partial_refund' | 'refunded';
+  depositPaidDate?: string;
+  depositNotes?: string;
   status: string;
   renewalStatus?: string;
   property?: { title?: string; address?: { city?: string; state?: string } };
@@ -49,6 +52,8 @@ interface PaymentsResponse {
     totalPaid: number;
     totalPending: number;
     totalOverdue: number;
+    totalDepositHeld?: number;
+    totalDepositRefunded?: number;
   };
 }
 
@@ -207,7 +212,7 @@ export function TenantPaymentsPage() {
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           title="Total Paid"
           value={`$${(data?.summary.totalPaid ?? 0).toLocaleString()}`}
@@ -225,6 +230,12 @@ export function TenantPaymentsPage() {
           value={`$${(data?.summary.totalOverdue ?? 0).toLocaleString()}`}
           subtitle="Requires prompt payment"
           icon={<CreditCard className="h-5 w-5" />}
+        />
+        <StatCard
+          title="Deposits Held"
+          value={`$${(data?.summary.totalDepositHeld ?? 0).toLocaleString()}`}
+          subtitle={`Refunded: $${(data?.summary.totalDepositRefunded ?? 0).toLocaleString()}`}
+          icon={<ShieldCheck className="h-5 w-5" />}
         />
       </div>
 
@@ -252,8 +263,14 @@ export function TenantPaymentsPage() {
                   </p>
                   <div className="mt-2 flex items-center justify-between text-xs text-slate-600">
                     <span>Rent: ${lease.monthlyRent.toLocaleString()}/mo</span>
-                    <span>Deposit: ${lease.securityDeposit.toLocaleString()}</span>
+                    <span className="inline-flex items-center gap-1.5">
+                      Deposit: ${lease.securityDeposit.toLocaleString()}
+                      <StatusBadge status={lease.depositStatus ?? 'held'} />
+                    </span>
                   </div>
+                  {lease.depositNotes && (
+                    <p className="mt-1 text-xs text-slate-500">Deposit note: {lease.depositNotes}</p>
+                  )}
                   {lease.owner?.name && (
                     <p className="mt-1 text-xs text-slate-400">Owner: {lease.owner.name}</p>
                   )}
