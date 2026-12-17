@@ -6,9 +6,11 @@ import { Lease } from '../models/Lease.js';
 import { MaintenanceRequest } from '../models/MaintenanceRequest.js';
 import { Lead, LeadStatus } from '../models/Lead.js';
 import { Visit, VisitStatus } from '../models/Visit.js';
+import { Agreement, AGREEMENT_TRANSITIONS, AgreementStatus } from '../models/Agreement.js';
 
 const VALID_LEAD_STATUSES: LeadStatus[] = ['New', 'Contacted', 'Interested', 'Converted', 'Lost'];
 const VALID_VISIT_STATUSES: VisitStatus[] = ['Pending', 'Confirmed', 'Cancelled', 'Completed'];
+const VALID_AGREEMENT_STATUSES: AgreementStatus[] = ['Draft', 'Pending', 'Active', 'Expired', 'Terminated'];
 const VALID_TIME_SLOTS = ['09:00 AM', '10:30 AM', '01:00 PM', '03:00 PM', '05:00 PM'];
 
 const router = Router();
@@ -450,6 +452,176 @@ router.patch('/visits/:id', protect, authorize('agent'), async (req: AuthRequest
 
     await existing.save();
     res.json({ visit: existing });
+  } catch (error) {
+    res.status(400).json({ message: (error as Error).message });
+  }
+});
+
+router.get('/agreements', protect, authorize('agent'), async (req: AuthRequest, res: Response) => {
+  try {
+    const agentId = req.user!.id;
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+
+    const filter: Record<string, unknown> = { agent: agentId };
+    if (status && VALID_AGREEMENT_STATUSES.includes(status as AgreementStatus)) {
+      filter.status = status;
+    }
+    if (search) {
+      const regex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      filter.$or = [{ tenantName: regex }, { tenantEmail: regex }];
+    }
+
+    const [agreements, total] = await Promise.all([
+      Agreement.find(filter)
+        .populate('property', 'title address.city address.street')
+        .sort({ updatedAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      Agreement.countDocuments(filter),
+    ]);
+
+    res.json({
+      agreements,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ message: (error as Error).message });
+  }
+});
+
+router.get('/agreements/:id', protect, authorize('agent'), async (req: AuthRequest, res: Response) => {
+  try {
+    const agreement = await Agreement.findOne({ _id: req.params.id, agent: req.user!.id })
+      .populate('property', 'title address price')
+      .lean();
+    if (!agreement) {
+      res.status(404).json({ message: 'Rental agreement not found' });
+      return;
+    }
+    res.json({ agreement });
+  } catch (error) {
+    res.status(500).json({ message: (error as Error).message });
+  }
+});
+
+router.post('/agreements', protect, authorize('agent'), async (req: AuthRequest, res: Response) => {
+  try {
+    const {
+      property,
+      tenantName,
+      tenantEmail,
+      tenantPhone,
+      monthlyRent,
+      securityDeposit,
+      startDate,
+      endDate,
+      status,
+      documentRef,
+      notes,
+    } = req.body as Record<string, unknown>;
+
+    if (!property || typeof tenantName !== 'string' || !tenantName.trim() || typeof tenantEmail !== 'string' || !tenantEmail.includes('@')) {
+      res.status(400).json({ message: 'Property, valid tenant name, and tenant email are required' });
+      return;
+    }
+
+    const rentNum = Number(monthlyRent);
+    const depositNum = Number(securityDeposit);
+    if (Number.isNaN(rentNum) || rentNum < 0 || Number.isNaN(depositNum) || depositNum < 0) {
+      res.status(400).json({ message: 'Valid non-negative monthlyRent and securityDeposit are required' });
+      return;
+    }
+
+    const start = new Date(String(startDate));
+    const end = new Date(String(endDate));
+    if (!startDate || !endDate || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+      res.status(400).json({ message: 'Valid startDate and endDate (endDate after startDate) are required' });
+      return;
+    }
+
+    const targetStatus: AgreementStatus =
+      status && VALID_AGREEMENT_STATUSES.includes(status as AgreementStatus) ? (status as AgreementStatus) : 'Draft';
+
+    const assignedProperty = await Property.findOne({ _id: property, agent: req.user!.id }).lean();
+    if (!assignedProperty) {
+      res.status(403).json({ message: 'Property is not assigned to you' });
+      return;
+    }
+
+    const agreement = await Agreement.create({
+      agent: req.user!.id,
+      property,
+      tenantName: tenantName.trim(),
+      tenantEmail: tenantEmail.trim().toLowerCase(),
+      tenantPhone: typeof tenantPhone === 'string' ? tenantPhone.trim() : undefined,
+      monthlyRent: rentNum,
+      securityDeposit: depositNum,
+      startDate: start,
+      endDate: end,
+      status: targetStatus,
+      documentRef: documentRef && typeof documentRef === 'object' ? documentRef : undefined,
+      notes: typeof notes === 'string' ? notes.trim() : undefined,
+    });
+
+    res.status(201).json({ agreement });
+  } catch (error) {
+    res.status(400).json({ message: (error as Error).message });
+  }
+});
+
+router.patch('/agreements/:id', protect, authorize('agent'), async (req: AuthRequest, res: Response) => {
+  try {
+    const existing = await Agreement.findOne({ _id: req.params.id, agent: req.user!.id });
+    if (!existing) {
+      res.status(404).json({ message: 'Rental agreement not found' });
+      return;
+    }
+
+    const nextStatus = req.body.status as AgreementStatus | undefined;
+    if (nextStatus !== undefined) {
+      if (!VALID_AGREEMENT_STATUSES.includes(nextStatus)) {
+        res.status(400).json({ message: 'Invalid agreement status' });
+        return;
+      }
+      if (nextStatus !== existing.status && !AGREEMENT_TRANSITIONS[existing.status].includes(nextStatus)) {
+        res.status(400).json({ message: `Cannot transition from ${existing.status} to ${nextStatus}` });
+        return;
+      }
+      existing.status = nextStatus;
+    }
+
+    if (req.body.monthlyRent !== undefined) {
+      const rent = Number(req.body.monthlyRent);
+      if (Number.isNaN(rent) || rent < 0) {
+        res.status(400).json({ message: 'Invalid monthlyRent' });
+        return;
+      }
+      existing.monthlyRent = rent;
+    }
+
+    if (req.body.securityDeposit !== undefined) {
+      const deposit = Number(req.body.securityDeposit);
+      if (Number.isNaN(deposit) || deposit < 0) {
+        res.status(400).json({ message: 'Invalid securityDeposit' });
+        return;
+      }
+      existing.securityDeposit = deposit;
+    }
+
+    if (req.body.notes !== undefined) existing.notes = String(req.body.notes);
+    if (req.body.documentRef !== undefined) existing.documentRef = req.body.documentRef;
+
+    await existing.save();
+    res.json({ agreement: existing });
   } catch (error) {
     res.status(400).json({ message: (error as Error).message });
   }
