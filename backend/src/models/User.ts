@@ -38,6 +38,12 @@ export interface IUser extends Document {
     property: mongoose.Types.ObjectId;
     viewedAt: Date;
   }[];
+  localContacts?: {
+    _id?: mongoose.Types.ObjectId;
+    label: string;
+    category: string;
+    phone: string;
+  }[];
   isActive: boolean;
   suspendedAt?: Date;
   verificationRole?: 'owner' | 'agent';
@@ -110,6 +116,13 @@ const userSchema = new Schema<IUser>(
       {
         property: { type: Schema.Types.ObjectId, ref: 'Property', required: true },
         viewedAt: { type: Date, default: Date.now },
+      },
+    ],
+    localContacts: [
+      {
+        label: { type: String, required: true, trim: true, maxlength: 80 },
+        category: { type: String, required: true, trim: true, maxlength: 40 },
+        phone: { type: String, required: true, trim: true, maxlength: 25 },
       },
     ],
     isActive: { type: Boolean, default: true },
