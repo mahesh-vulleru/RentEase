@@ -147,6 +147,17 @@ export function AgentDashboard() {
     completedEnquiryCount: 0,
   };
   const agentName = data?.agent?.name || user?.name || 'Agent';
+  const allEnquiries = data?.recentClientInteractions ?? [];
+  const enquiryStatusSummary = allEnquiries.reduce(
+    (acc, item) => {
+      const s = item.status.toLowerCase();
+      if (s === 'submitted' || s === 'pending') acc.pending += 1;
+      else if (s === 'under_review' || s === 'active') acc.active += 1;
+      else if (s === 'approved' || s === 'rejected' || s === 'completed') acc.completed += 1;
+      return acc;
+    },
+    { pending: 0, active: 0, completed: 0 }
+  );
   const normalizedSearch = enquirySearch.trim().toLowerCase();
   const getTimestamp = (value?: string) => {
     if (!value) return 0;
@@ -219,7 +230,13 @@ export function AgentDashboard() {
 
       <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-base font-semibold text-slate-900">Recent Enquiries</h2>
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Recent Enquiries</h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Pending: {enquiryStatusSummary.pending} • Active: {enquiryStatusSummary.active} • Completed:{' '}
+              {enquiryStatusSummary.completed}
+            </p>
+          </div>
           {Boolean(data?.recentClientInteractions?.length) && (
             <input
               type="search"
