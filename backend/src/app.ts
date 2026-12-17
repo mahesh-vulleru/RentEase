@@ -15,6 +15,7 @@ import maintenanceRoutes from './routes/maintenanceRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
 import agentRoutes from './routes/agentRoutes.js';
+import ownerRoutes from './routes/ownerRoutes.js';
 import tenantRoutes from './routes/tenantRoutes.js';
 
 const app = express();
@@ -40,6 +41,7 @@ app.use('/api/payments', paymentRoutes);
 app.use('/api/maintenance', maintenanceRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/v1/agent', agentRoutes);
+app.use('/api/v1/owner', ownerRoutes);
 app.use('/api/tenant', tenantRoutes);
 
 app.use(notFoundHandler);
