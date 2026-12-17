@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../services/api';
+import { useAdminData } from './useAdminData';
 import type { User } from '../../types';
 
 type Account = User & { isActive: boolean; suspendedAt?: string };
@@ -11,33 +12,6 @@ function accountStatus(user: Account) {
 }
 type Result = { users: Account[]; total: number; page: number; totalPages: number };
 const control = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50';
-
-function useAdminData<T>(path: string | null) {
-  const [data, setData] = useState<T>();
-  const [error, setError] = useState('');
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    if (!path) return;
-    const controller = new AbortController();
-    setData(undefined);
-    setError('');
-    apiFetch<T>(path, { signal: controller.signal })
-      .then(result => {
-        if (!controller.signal.aborted) setData(result);
-      })
-      .catch(err => {
-        if (!controller.signal.aborted) setError(err.message || 'Unable to load users.');
-      });
-    return () => controller.abort();
-  }, [path, attempt]);
-
-  const feedback = error ? (
-    <p role="alert" className="py-4 text-red-700">
-      {error} <button className="underline" onClick={() => setAttempt(n => n + 1)}>Retry</button>
-    </p>
-  ) : <p role="status" className="py-4 text-slate-500">Loading...</p>;
-  return { data, feedback, refresh: () => setAttempt(n => n + 1) };
-}
 
 function PermissionMatrix({ access }: { access: Roles }) {
   const permissions = [...new Set(access.roles.flatMap(role => access.permissions[role]))].sort();

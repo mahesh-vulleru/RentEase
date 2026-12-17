@@ -28,6 +28,7 @@ import { AgentAgreementsPage } from './pages/dashboards/AgentAgreementsPage';
 import { AgentPaymentsPage } from './pages/dashboards/AgentPaymentsPage';
 import { AdminDashboard } from './pages/dashboards/AdminDashboard';
 import { AdminUsers } from './pages/dashboards/AdminUsers';
+import { TenantSupport } from './pages/dashboards/TenantSupport';
 import { AdminBookings } from './pages/dashboards/AdminBookings';
 import { PropertyVerification } from './pages/dashboards/PropertyVerification';
 import { AccountVerification } from './pages/dashboards/AccountVerification';
@@ -103,6 +104,7 @@ export default function App() {
             <Route element={<DashboardLayout />}>
               <Route path="/dashboard/admin" element={<AdminDashboard />} />
               <Route path="/dashboard/admin/users" element={<AdminUsers />} />
+              <Route path="/dashboard/admin/tenant-support" element={<TenantSupport />} />
               <Route path="/dashboard/admin/bookings" element={<AdminBookings />} />
               <Route path="/dashboard/admin/properties" element={<PropertyVerification />} />
               <Route path="/dashboard/admin/owner-verifications" element={<AccountVerification key="owner" role="owner" />} />
