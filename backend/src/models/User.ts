@@ -34,6 +34,10 @@ export interface IUser extends Document {
     minBedrooms?: number;
     petFriendly?: boolean;
   };
+  recentlyViewed?: {
+    property: mongoose.Types.ObjectId;
+    viewedAt: Date;
+  }[];
   isActive: boolean;
   suspendedAt?: Date;
   tokenVersion: number;
@@ -88,6 +92,12 @@ const userSchema = new Schema<IUser>(
       minBedrooms: { type: Number, min: 0, max: 20 },
       petFriendly: { type: Boolean, default: false },
     },
+    recentlyViewed: [
+      {
+        property: { type: Schema.Types.ObjectId, ref: 'Property', required: true },
+        viewedAt: { type: Date, default: Date.now },
+      },
+    ],
     isActive: { type: Boolean, default: true },
     suspendedAt: { type: Date, select: false },
     tokenVersion: { type: Number, default: 0 },
