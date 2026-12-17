@@ -1,7 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
-import jwt from 'jsonwebtoken';
-import { env } from '../config/env.js';
 import { User, UserRole } from '../models/User.js';
+import { extractBearerToken, verifyAuthToken } from '../utils/auth.js';
 
 export interface AuthRequest extends Request {
   user?: {
@@ -13,18 +12,27 @@ export interface AuthRequest extends Request {
 }
 
 export async function protect(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  const token = extractBearerToken(req.headers.authorization);
+  if (!token) {
     res.status(401).json({ message: 'Not authorized, missing token' });
     return;
   }
 
-  const token = authHeader.split(' ')[1];
   try {
-    const decoded = jwt.verify(token, env.jwtSecret) as { id: string };
+    const decoded = verifyAuthToken(token);
     const user = await User.findById(decoded.id).select('-password');
     if (!user || !user.isActive) {
       res.status(401).json({ message: 'Not authorized, user not found or inactive' });
+      return;
+    }
+
+    if (typeof user.tokenVersion === 'number' && decoded.tokenVersion !== user.tokenVersion) {
+      res.status(401).json({ message: 'Not authorized, session invalidated' });
+      return;
+    }
+
+    if (typeof user.changedPasswordAfter === 'function' && user.changedPasswordAfter(decoded.iat)) {
+      res.status(401).json({ message: 'Not authorized, password recently changed' });
       return;
     }
 
