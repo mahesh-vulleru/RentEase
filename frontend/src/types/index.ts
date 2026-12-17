@@ -6,6 +6,11 @@ export interface User {
   email: string;
   role: UserRole;
   phone?: string;
+  avatar?: string;
+  bio?: string;
+  address?: string;
+  lastLoginAt?: string;
+  createdAt?: string;
 }
 
 export type PropertyType = 'apartment' | 'house' | 'villa' | 'studio' | 'commercial';
@@ -64,6 +69,7 @@ export interface CreatePropertyPayload {
     lng?: number;
   };
   amenities: string[];
+  images?: string[];
 }
 
 export interface DashboardStats {

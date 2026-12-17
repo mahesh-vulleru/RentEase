@@ -1,6 +1,11 @@
 import { NextFunction, Request, Response } from 'express';
 import { User, UserRole } from '../models/User.js';
 import { extractBearerToken, verifyAuthToken } from '../utils/auth.js';
+import {
+  canAccessUserResource,
+  hasAllPermissions,
+  type Permission,
+} from '../utils/permissions.js';
 
 export interface AuthRequest extends Request {
   user?: {
@@ -50,8 +55,41 @@ export async function protect(req: AuthRequest, res: Response, next: NextFunctio
 
 export function authorize(...roles: UserRole[]) {
   return (req: AuthRequest, res: Response, next: NextFunction): void => {
-    if (!req.user || !roles.includes(req.user.role)) {
+    if (!req.user) {
+      res.status(401).json({ message: 'Not authorized, missing user session' });
+      return;
+    }
+    if (!roles.includes(req.user.role)) {
       res.status(403).json({ message: 'Forbidden: insufficient permissions' });
+      return;
+    }
+    next();
+  };
+}
+
+export function requirePermission(...permissions: Permission[]) {
+  return (req: AuthRequest, res: Response, next: NextFunction): void => {
+    if (!req.user) {
+      res.status(401).json({ message: 'Not authorized, missing user session' });
+      return;
+    }
+    if (!hasAllPermissions(req.user.role, permissions)) {
+      res.status(403).json({ message: 'Forbidden: missing required permission' });
+      return;
+    }
+    next();
+  };
+}
+
+export function authorizeSelfOrAdmin(getTargetUserId: (req: AuthRequest) => string | undefined) {
+  return (req: AuthRequest, res: Response, next: NextFunction): void => {
+    if (!req.user) {
+      res.status(401).json({ message: 'Not authorized, missing user session' });
+      return;
+    }
+    const targetId = getTargetUserId(req);
+    if (!targetId || !canAccessUserResource(req.user, targetId)) {
+      res.status(403).json({ message: 'Forbidden: cannot access another user resource' });
       return;
     }
     next();
