@@ -16,6 +16,7 @@ import { TenantDashboard } from './pages/dashboards/TenantDashboard';
 import { OwnerDashboard } from './pages/dashboards/OwnerDashboard';
 import { AgentDashboard } from './pages/dashboards/AgentDashboard';
 import { AdminDashboard } from './pages/dashboards/AdminDashboard';
+import { ProfilePage } from './pages/dashboards/ProfilePage';
 
 export default function App() {
   return (
@@ -55,6 +56,12 @@ export default function App() {
           <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
             <Route element={<DashboardLayout />}>
               <Route path="/dashboard/admin" element={<AdminDashboard />} />
+            </Route>
+          </Route>
+
+          <Route element={<ProtectedRoute requiredPermissions={['profile:read']} />}>
+            <Route element={<DashboardLayout />}>
+              <Route path="/dashboard/profile" element={<ProfilePage />} />
             </Route>
           </Route>
 
