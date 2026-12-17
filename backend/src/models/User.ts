@@ -12,6 +12,8 @@ export interface IUser extends Document {
   role: UserRole;
   phone?: string;
   avatar?: string;
+  bio?: string;
+  address?: string;
   isActive: boolean;
   tokenVersion: number;
   passwordChangedAt?: Date;
@@ -36,6 +38,8 @@ const userSchema = new Schema<IUser>(
     },
     phone: { type: String, trim: true },
     avatar: { type: String },
+    bio: { type: String, trim: true, maxlength: 500 },
+    address: { type: String, trim: true, maxlength: 200 },
     isActive: { type: Boolean, default: true },
     tokenVersion: { type: Number, default: 0 },
     passwordChangedAt: { type: Date },

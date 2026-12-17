@@ -1,8 +1,9 @@
-import { FormEvent, useState } from 'react';
-import { CheckCircle2, Loader2, RotateCcw } from 'lucide-react';
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Loader2, RotateCcw, X } from 'lucide-react';
 import { createProperty } from '../../services/api';
 import type { Property, PropertyType } from '../../types';
 import { PropertyImageUpload } from './PropertyImageUpload';
+import { ALLOWED_IMAGE_TYPES, MAX_IMAGE_SIZE_BYTES } from '../../utils/imageUploadValidation';
 import {
   INITIAL_PROPERTY_FORM_VALUES,
   PropertyFormErrors,
@@ -36,10 +37,51 @@ interface OwnerPropertyFormProps {
 export function OwnerPropertyForm({ onSuccess }: OwnerPropertyFormProps) {
   const [values, setValues] = useState<PropertyFormValues>(INITIAL_PROPERTY_FORM_VALUES);
   const [images, setImages] = useState<string[]>([]);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const previewInputRef = useRef<HTMLInputElement>(null);
   const [errors, setErrors] = useState<PropertyFormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+      }
+    };
+  }, [previewUrl]);
+
+  const handlePreviewChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type as (typeof ALLOWED_IMAGE_TYPES)[number])) {
+      setPreviewError('Unsupported file format. Please select a JPEG, JPG, PNG, or WEBP image.');
+      setPreviewUrl(null);
+      e.target.value = '';
+      return;
+    }
+
+    if (file.size > MAX_IMAGE_SIZE_BYTES) {
+      setPreviewError('Image size must not exceed 5 MB.');
+      setPreviewUrl(null);
+      e.target.value = '';
+      return;
+    }
+
+    setPreviewError(null);
+    setPreviewUrl(URL.createObjectURL(file));
+  };
+
+  const handleRemovePreview = () => {
+    setPreviewUrl(null);
+    setPreviewError(null);
+    if (previewInputRef.current) {
+      previewInputRef.current.value = '';
+    }
+  };
 
   const handleChange = (field: keyof PropertyFormValues, value: string) => {
     setValues((prev) => ({ ...prev, [field]: value }));
@@ -412,6 +454,42 @@ export function OwnerPropertyForm({ onSuccess }: OwnerPropertyFormProps) {
               );
             })}
           </div>
+        </div>
+
+        <div className="sm:col-span-2">
+          <label htmlFor="property-image-preview" className="block text-sm font-medium text-slate-700">
+            Quick Image Preview
+          </label>
+          <input
+            ref={previewInputRef}
+            id="property-image-preview"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={handlePreviewChange}
+            className="mt-1 block w-full text-sm text-slate-600 file:mr-3 file:rounded-lg file:border file:border-slate-300 file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-slate-700 hover:file:bg-slate-50"
+          />
+          {previewError && (
+            <p role="alert" className="mt-1 text-xs text-red-600">
+              {previewError}
+            </p>
+          )}
+          {previewUrl && (
+            <div className="mt-3 flex items-start gap-2">
+              <img
+                src={previewUrl}
+                alt="Selected property preview"
+                className="h-36 w-56 rounded-lg border border-slate-200 object-cover"
+              />
+              <button
+                type="button"
+                onClick={handleRemovePreview}
+                aria-label="Remove selected image"
+                className="rounded-lg border border-slate-300 bg-white p-1.5 text-slate-600 hover:bg-slate-50 hover:text-red-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="sm:col-span-2">

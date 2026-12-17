@@ -10,11 +10,13 @@ import { LoginPage } from './pages/public/LoginPage';
 import { RegisterPage } from './pages/public/RegisterPage';
 import { ForgotPasswordPage } from './pages/public/ForgotPasswordPage';
 import { ResetPasswordPage } from './pages/public/ResetPasswordPage';
+import { UnauthorizedPage } from './pages/public/UnauthorizedPage';
 import { AboutPage } from './pages/public/AboutPage';
 import { TenantDashboard } from './pages/dashboards/TenantDashboard';
 import { OwnerDashboard } from './pages/dashboards/OwnerDashboard';
 import { AgentDashboard } from './pages/dashboards/AgentDashboard';
 import { AdminDashboard } from './pages/dashboards/AdminDashboard';
+import { ProfilePage } from './pages/dashboards/ProfilePage';
 
 export default function App() {
   return (
@@ -30,6 +32,7 @@ export default function App() {
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/unauthorized" element={<UnauthorizedPage />} />
           </Route>
 
           <Route element={<ProtectedRoute allowedRoles={['tenant', 'admin']} />}>
@@ -53,6 +56,12 @@ export default function App() {
           <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
             <Route element={<DashboardLayout />}>
               <Route path="/dashboard/admin" element={<AdminDashboard />} />
+            </Route>
+          </Route>
+
+          <Route element={<ProtectedRoute requiredPermissions={['profile:read']} />}>
+            <Route element={<DashboardLayout />}>
+              <Route path="/dashboard/profile" element={<ProfilePage />} />
             </Route>
           </Route>
 
