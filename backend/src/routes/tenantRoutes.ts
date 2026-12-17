@@ -45,7 +45,7 @@ router.get('/dashboard', protect, authorize('tenant', 'admin'), async (req: Auth
           .lean(),
         SavedProperty.countDocuments({ tenant: tenantId }),
         SavedProperty.find({ tenant: tenantId })
-          .populate('property', 'title address price status')
+          .populate({ path: 'property', select: 'title address price status', match: { reportHold: null } })
           .sort({ createdAt: -1 })
           .limit(3)
           .lean(),
@@ -205,7 +205,7 @@ router.get(
     try {
       const tenantId = req.user!.id;
       const records = await SavedProperty.find({ tenant: tenantId })
-        .populate('property')
+        .populate({ path: 'property', match: { reportHold: null } })
         .sort({ createdAt: -1 })
         .lean();
 
@@ -239,7 +239,7 @@ router.post(
       }
 
       const property = await Property.findById(propertyId).lean();
-      if (!property) {
+      if (!property || property.status === 'archived') {
         res.status(404).json({ message: 'Property not found' });
         return;
       }
@@ -649,7 +649,7 @@ router.post(
       }
 
       const property = await Property.findById(propertyId).lean();
-      if (!property) {
+      if (!property || property.status === 'archived') {
         res.status(404).json({ message: 'Property not found' });
         return;
       }
@@ -1669,7 +1669,7 @@ router.get(
     try {
       const userDoc = await User.findById(req.user!.id)
         .select('recentlyViewed')
-        .populate('recentlyViewed.property', 'title address price bedrooms bathrooms status images')
+        .populate({ path: 'recentlyViewed.property', select: 'title address price bedrooms bathrooms status images', match: { reportHold: null } })
         .lean();
 
       const items = (userDoc?.recentlyViewed ?? [])

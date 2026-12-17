@@ -3,9 +3,11 @@ import { isObjectIdOrHexString, type PipelineStage } from 'mongoose';
 import { authorize, protect, type AuthRequest } from '../middleware/auth.js';
 import { Property, PROPERTY_TYPES } from '../models/Property.js';
 import { User } from '../models/User.js';
+import reportRoutes from './propertyReportRoutes.js';
 
 const router = Router();
 router.use(protect, authorize('admin'));
+router.use('/reports', reportRoutes);
 
 const sorts = {
   newest: { createdAt: -1, _id: -1 },
