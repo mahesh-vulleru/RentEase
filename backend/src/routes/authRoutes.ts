@@ -1,8 +1,10 @@
+import crypto from 'node:crypto';
 import { Router, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { AuthRequest, protect } from '../middleware/auth.js';
 import { User, UserRole } from '../models/User.js';
+import { hashOpaqueToken, isValidEmail, validatePasswordStrength } from '../utils/auth.js';
 
 const router = Router();
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -189,6 +191,79 @@ router.post('/logout', protect, async (req: AuthRequest, res: Response) => {
 
 router.get('/me', protect, (req: AuthRequest, res: Response) => {
   res.json({ user: req.user });
+});
+
+router.post('/forgot-password', async (req, res: Response) => {
+  try {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (!isValidEmail(email)) {
+      res.status(400).json({ message: 'Please enter a valid email address' });
+      return;
+    }
+
+    const user = await User.findOne({ email });
+    if (user && user.isActive) {
+      const rawToken = crypto.randomBytes(32).toString('hex');
+      const tokenHash = hashOpaqueToken(rawToken);
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+      await User.updateOne(
+        { _id: user.id },
+        {
+          $set: {
+            resetPasswordTokenHash: tokenHash,
+            resetPasswordExpiresAt: expiresAt,
+          },
+        }
+      );
+    }
+
+    res.json({
+      message: 'If an account exists for that email, a password reset link has been sent.',
+    });
+  } catch {
+    res.status(500).json({ message: 'Unable to process password reset request' });
+  }
+});
+
+router.post('/reset-password', async (req, res: Response) => {
+  try {
+    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!token) {
+      res.status(400).json({ message: 'Reset token is required' });
+      return;
+    }
+
+    const passwordError = validatePasswordStrength(password);
+    if (passwordError) {
+      res.status(400).json({ message: passwordError });
+      return;
+    }
+
+    const tokenHash = hashOpaqueToken(token);
+    const user = await User.findOne({
+      resetPasswordTokenHash: tokenHash,
+      resetPasswordExpiresAt: { $gt: new Date() },
+      isActive: true,
+    }).select('+resetPasswordTokenHash +resetPasswordExpiresAt');
+
+    if (!user) {
+      res.status(400).json({ message: 'Reset token is invalid or has expired' });
+      return;
+    }
+
+    user.password = password;
+    user.resetPasswordTokenHash = undefined;
+    user.resetPasswordExpiresAt = undefined;
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
+    await user.save();
+
+    res.json({ message: 'Password has been reset successfully. You can now sign in.' });
+  } catch {
+    res.status(500).json({ message: 'Unable to reset password right now' });
+  }
 });
 
 export default router;
