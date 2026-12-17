@@ -2,6 +2,7 @@ import mongoose, { Document, Schema, Types } from 'mongoose';
 
 export type LeaseStatus = 'active' | 'pending' | 'expired' | 'terminated';
 export type LeaseRenewalStatus = 'none' | 'requested' | 'move_out_notice' | 'approved' | 'declined';
+export type DepositStatus = 'held' | 'partial_refund' | 'refunded';
 
 export interface ILease extends Document {
   property: Types.ObjectId;
@@ -12,6 +13,9 @@ export interface ILease extends Document {
   endDate: Date;
   monthlyRent: number;
   securityDeposit: number;
+  depositStatus?: DepositStatus;
+  depositPaidDate?: Date;
+  depositNotes?: string;
   status: LeaseStatus;
   terms?: string;
   renewalStatus?: LeaseRenewalStatus;
@@ -32,6 +36,13 @@ const leaseSchema = new Schema<ILease>(
     endDate: { type: Date, required: true },
     monthlyRent: { type: Number, required: true, min: 0 },
     securityDeposit: { type: Number, required: true, min: 0 },
+    depositStatus: {
+      type: String,
+      enum: ['held', 'partial_refund', 'refunded'],
+      default: 'held',
+    },
+    depositPaidDate: { type: Date },
+    depositNotes: { type: String, trim: true, maxlength: 300 },
     status: {
       type: String,
       enum: ['active', 'pending', 'expired', 'terminated'],

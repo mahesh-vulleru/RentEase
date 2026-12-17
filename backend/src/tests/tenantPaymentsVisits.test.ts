@@ -68,9 +68,12 @@ describe('Tenant payments & visit scheduling endpoints', () => {
     return jwt.sign({ id }, env.jwtSecret, { expiresIn: '1h' });
   }
 
-  it('lists tenant leases and payment totals scoped to tenant', async () => {
+  it('lists tenant leases and payment/deposit totals scoped to tenant', async () => {
     const token = mockTenantAuth();
-    Lease.find = (() => mockQueryChain([{ _id: 'l1', status: 'active', monthlyRent: 2200 }])) as unknown as typeof Lease.find;
+    Lease.find = (() =>
+      mockQueryChain([
+        { _id: 'l1', status: 'active', monthlyRent: 2200, securityDeposit: 3000, depositStatus: 'held' },
+      ])) as unknown as typeof Lease.find;
     Payment.find = (() =>
       mockQueryChain([
         { _id: 'p1', amount: 2200, status: 'paid' },
@@ -84,11 +87,19 @@ describe('Tenant payments & visit scheduling endpoints', () => {
       });
       assert.equal(res.status, 200);
       const body = (await res.json()) as {
-        summary: { totalPaid: number; totalPending: number; totalOverdue: number };
+        summary: {
+          totalPaid: number;
+          totalPending: number;
+          totalOverdue: number;
+          totalDepositHeld: number;
+          totalDepositRefunded: number;
+        };
       };
       assert.equal(body.summary.totalPaid, 2200);
       assert.equal(body.summary.totalPending, 2200);
       assert.equal(body.summary.totalOverdue, 0);
+      assert.equal(body.summary.totalDepositHeld, 3000);
+      assert.equal(body.summary.totalDepositRefunded, 0);
     } finally {
       server.close();
     }
