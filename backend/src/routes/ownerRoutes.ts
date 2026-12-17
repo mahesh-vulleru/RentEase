@@ -71,4 +71,76 @@ router.get('/dashboard', protect, authorize('owner'), async (req: AuthRequest, r
   }
 });
 
+router.get('/dashboard/income', protect, authorize('owner'), async (req: AuthRequest, res: Response) => {
+  try {
+    const ownerId = req.user!.id;
+    const startDateStr = typeof req.query.startDate === 'string' ? req.query.startDate.trim() : '';
+    const endDateStr = typeof req.query.endDate === 'string' ? req.query.endDate.trim() : '';
+
+    const filter: Record<string, unknown> = { owner: ownerId };
+    if (startDateStr || endDateStr) {
+      const dateRange: Record<string, Date> = {};
+      if (startDateStr) {
+        const start = new Date(startDateStr);
+        if (!Number.isNaN(start.getTime())) dateRange.$gte = start;
+      }
+      if (endDateStr) {
+        const end = new Date(endDateStr);
+        if (!Number.isNaN(end.getTime())) {
+          end.setHours(23, 59, 59, 999);
+          dateRange.$lte = end;
+        }
+      }
+      if (Object.keys(dateRange).length > 0) {
+        filter.dueDate = dateRange;
+      }
+    }
+
+    const payments = await Payment.find(filter)
+      .select('amount status paidDate dueDate createdAt')
+      .lean();
+
+    const now = new Date();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+
+    let totalRentReceived = 0;
+    let currentMonthIncome = 0;
+    let pendingRentAmount = 0;
+    let overdueRentAmount = 0;
+    let successfulPaymentsCount = 0;
+
+    const seenIds = new Set<string>();
+    for (const p of payments) {
+      const id = String(p._id);
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+
+      const amt = Number(p.amount) || 0;
+      if (p.status === 'paid') {
+        totalRentReceived += amt;
+        successfulPaymentsCount += 1;
+        const paidAt = p.paidDate ? new Date(p.paidDate) : p.createdAt ? new Date(p.createdAt) : null;
+        if (paidAt && paidAt >= monthStart && paidAt <= monthEnd) {
+          currentMonthIncome += amt;
+        }
+      } else if (p.status === 'pending') {
+        pendingRentAmount += amt;
+      } else if (p.status === 'overdue') {
+        overdueRentAmount += amt;
+      }
+    }
+
+    res.json({
+      totalRentReceived,
+      currentMonthIncome,
+      pendingRentAmount,
+      overdueRentAmount,
+      successfulPaymentsCount,
+    });
+  } catch (error) {
+    res.status(500).json({ message: (error as Error).message });
+  }
+});
+
 export default router;
