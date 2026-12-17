@@ -162,4 +162,43 @@ describe('Tenant maintenance & visits management endpoints', () => {
       server.close();
     }
   });
+
+  it('validates and reschedules own visit via PATCH /visits/:id/reschedule', async () => {
+    const token = mockTenantAuth('507f1f77bcf86cd799439011', 'tenant@example.com');
+    const visitId = '507f1f77bcf86cd799439066';
+    const futureDate = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+    const mockVisit = {
+      _id: visitId,
+      tenantEmail: 'tenant@example.com',
+      visitDate: new Date(),
+      timeSlot: '10:00 AM',
+      status: 'Confirmed',
+      history: [] as { status: string; note?: string }[],
+      save: async () => undefined,
+    };
+
+    Visit.findById = (async () => mockVisit) as unknown as typeof Visit.findById;
+
+    const { server, baseUrl } = await startTestServer();
+    try {
+      const badDate = await fetch(`${baseUrl}/api/tenant/visits/${visitId}/reschedule`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ visitDate: '2020-01-01', timeSlot: '02:30 PM' }),
+      });
+      assert.equal(badDate.status, 400);
+
+      const ok = await fetch(`${baseUrl}/api/tenant/visits/${visitId}/reschedule`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ visitDate: futureDate, timeSlot: '02:30 PM' }),
+      });
+      assert.equal(ok.status, 200);
+      assert.equal(mockVisit.timeSlot, '02:30 PM');
+      assert.equal(mockVisit.status, 'Pending');
+      assert.equal(mockVisit.history.length, 1);
+    } finally {
+      server.close();
+    }
+  });
 });
