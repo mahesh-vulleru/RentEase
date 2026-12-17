@@ -8,6 +8,8 @@ import { MaintenanceRequest } from '../models/MaintenanceRequest.js';
 import { Payment } from '../models/Payment.js';
 import { Property } from '../models/Property.js';
 import { SavedProperty } from '../models/SavedProperty.js';
+import { TenantDocument } from '../models/TenantDocument.js';
+import { TenantMessage } from '../models/TenantMessage.js';
 import { User } from '../models/User.js';
 import { Visit } from '../models/Visit.js';
 
@@ -18,6 +20,8 @@ const PAYMENT_METHODS = ['card', 'bank_transfer', 'ach', 'cash'] as const;
 const ACTIVITY_CATEGORIES = ['payment', 'application', 'maintenance', 'visit'] as const;
 const RENEWAL_ACTIONS = ['renew', 'move_out'] as const;
 const ALLOWED_RENEWAL_TERMS = [6, 12, 24] as const;
+const DOC_CATEGORIES = ['id_proof', 'income_proof', 'reference', 'lease', 'other'] as const;
+const MESSAGE_CATEGORIES = ['lease', 'payment', 'maintenance', 'general'] as const;
 
 router.get('/dashboard', protect, authorize('tenant', 'admin'), async (req: AuthRequest, res: Response) => {
   try {
@@ -1150,6 +1154,320 @@ router.put(
       });
     } catch {
       res.status(500).json({ message: 'Unable to save emergency contact' });
+    }
+  }
+);
+
+router.get(
+  '/preferences',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const userDoc = await User.findById(req.user!.id).select('housingPreferences').lean();
+      const prefs = userDoc?.housingPreferences ?? {};
+
+      const propFilter: Record<string, unknown> = { status: 'available' };
+      if (prefs.preferredCity) {
+        propFilter['address.city'] = {
+          $regex: prefs.preferredCity.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+          $options: 'i',
+        };
+      }
+      if (typeof prefs.maxBudget === 'number' && prefs.maxBudget > 0) {
+        propFilter.price = { $lte: prefs.maxBudget };
+      }
+      if (typeof prefs.minBedrooms === 'number' && prefs.minBedrooms > 0) {
+        propFilter.bedrooms = { $gte: prefs.minBedrooms };
+      }
+
+      const matches = await Property.find(propFilter)
+        .select('title address price bedrooms bathrooms status')
+        .sort({ price: 1 })
+        .limit(3)
+        .lean();
+
+      res.json({
+        housingPreferences: {
+          preferredCity: prefs.preferredCity ?? '',
+          maxBudget: prefs.maxBudget ?? 0,
+          minBedrooms: prefs.minBedrooms ?? 1,
+          petFriendly: Boolean(prefs.petFriendly),
+        },
+        matches,
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to load housing preferences' });
+    }
+  }
+);
+
+router.put(
+  '/preferences',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const preferredCity =
+        typeof req.body?.preferredCity === 'string' ? req.body.preferredCity.trim() : '';
+      const maxBudget = req.body?.maxBudget !== undefined ? Number(req.body.maxBudget) : 0;
+      const minBedrooms = req.body?.minBedrooms !== undefined ? Number(req.body.minBedrooms) : 1;
+      const petFriendly = Boolean(req.body?.petFriendly);
+
+      if (preferredCity.length > 80) {
+        res.status(400).json({ message: 'Preferred city must be 80 characters or fewer' });
+        return;
+      }
+      if (!Number.isFinite(maxBudget) || maxBudget < 0) {
+        res.status(400).json({ message: 'Max budget must be 0 or greater' });
+        return;
+      }
+      if (!Number.isInteger(minBedrooms) || minBedrooms < 0 || minBedrooms > 20) {
+        res.status(400).json({ message: 'Minimum bedrooms must be between 0 and 20' });
+        return;
+      }
+
+      const updated = await User.findByIdAndUpdate(
+        req.user!.id,
+        {
+          $set: {
+            housingPreferences: { preferredCity, maxBudget, minBedrooms, petFriendly },
+          },
+        },
+        { new: true }
+      )
+        .select('housingPreferences')
+        .lean();
+
+      res.json({
+        message: 'Housing preferences updated',
+        housingPreferences: updated?.housingPreferences ?? {
+          preferredCity,
+          maxBudget,
+          minBedrooms,
+          petFriendly,
+        },
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to save housing preferences' });
+    }
+  }
+);
+
+router.get(
+  '/documents',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const documents = await TenantDocument.find({ tenant: req.user!.id })
+        .sort({ createdAt: -1 })
+        .lean();
+      res.json({ documents });
+    } catch {
+      res.status(500).json({ message: 'Unable to load tenant documents' });
+    }
+  }
+);
+
+router.post(
+  '/documents',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+      const category = typeof req.body?.category === 'string' ? req.body.category.trim().toLowerCase() : 'other';
+      const fileUrl = typeof req.body?.fileUrl === 'string' ? req.body.fileUrl.trim() : '';
+      const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim() : '';
+
+      if (title.length < 2 || title.length > 120) {
+        res.status(400).json({ message: 'Document title must be 2–120 characters' });
+        return;
+      }
+      if (!DOC_CATEGORIES.includes(category as (typeof DOC_CATEGORIES)[number])) {
+        res.status(400).json({ message: 'Invalid document category' });
+        return;
+      }
+      if (!/^https?:\/\/.+|^\/uploads\/.+/i.test(fileUrl) || fileUrl.length > 500) {
+        res.status(400).json({ message: 'Provide a valid document URL (https:// or /uploads/)' });
+        return;
+      }
+      if (notes.length > 300) {
+        res.status(400).json({ message: 'Notes must be 300 characters or fewer' });
+        return;
+      }
+
+      const document = await TenantDocument.create({
+        tenant: req.user!.id,
+        title,
+        category,
+        fileUrl,
+        ...(notes ? { notes } : {}),
+      });
+
+      res.status(201).json({ message: 'Document added to vault', document });
+    } catch {
+      res.status(500).json({ message: 'Unable to save document' });
+    }
+  }
+);
+
+router.delete(
+  '/documents/:id',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid document identifier' });
+        return;
+      }
+
+      const deleted = await TenantDocument.findOneAndDelete({ _id: id, tenant: req.user!.id });
+      if (!deleted) {
+        res.status(404).json({ message: 'Document not found' });
+        return;
+      }
+
+      res.json({ message: 'Document removed', id });
+    } catch {
+      res.status(500).json({ message: 'Unable to remove document' });
+    }
+  }
+);
+
+router.get(
+  '/messages',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const messages = await TenantMessage.find({ tenant: req.user!.id })
+        .sort({ createdAt: -1 })
+        .limit(10)
+        .lean();
+      res.json({ messages });
+    } catch {
+      res.status(500).json({ message: 'Unable to load tenant messages' });
+    }
+  }
+);
+
+router.post(
+  '/messages',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const subject = typeof req.body?.subject === 'string' ? req.body.subject.trim() : '';
+      const category = typeof req.body?.category === 'string' ? req.body.category.trim().toLowerCase() : 'general';
+      const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+
+      if (subject.length < 3 || subject.length > 120) {
+        res.status(400).json({ message: 'Subject must be 3–120 characters' });
+        return;
+      }
+      if (!MESSAGE_CATEGORIES.includes(category as (typeof MESSAGE_CATEGORIES)[number])) {
+        res.status(400).json({ message: 'Invalid message category' });
+        return;
+      }
+      if (message.length < 5 || message.length > 1000) {
+        res.status(400).json({ message: 'Message must be 5–1000 characters' });
+        return;
+      }
+
+      const created = await TenantMessage.create({
+        tenant: req.user!.id,
+        subject,
+        category,
+        message,
+        status: 'sent',
+      });
+
+      res.status(201).json({ message: 'Message sent to property team', item: created });
+    } catch {
+      res.status(500).json({ message: 'Unable to send message' });
+    }
+  }
+);
+
+router.get(
+  '/recently-viewed',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const userDoc = await User.findById(req.user!.id)
+        .select('recentlyViewed')
+        .populate('recentlyViewed.property', 'title address price bedrooms bathrooms status images')
+        .lean();
+
+      const items = (userDoc?.recentlyViewed ?? [])
+        .filter((entry) => Boolean(entry.property))
+        .sort((a, b) => new Date(b.viewedAt).getTime() - new Date(a.viewedAt).getTime())
+        .slice(0, 8);
+
+      res.json({ recentlyViewed: items });
+    } catch {
+      res.status(500).json({ message: 'Unable to load recently viewed properties' });
+    }
+  }
+);
+
+router.post(
+  '/recently-viewed',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const propertyId = typeof req.body?.propertyId === 'string' ? req.body.propertyId.trim() : '';
+      if (!Types.ObjectId.isValid(propertyId)) {
+        res.status(400).json({ message: 'Invalid property identifier' });
+        return;
+      }
+
+      const exists = await Property.findById(propertyId).select('_id').lean();
+      if (!exists) {
+        res.status(404).json({ message: 'Property not found' });
+        return;
+      }
+
+      await User.updateOne(
+        { _id: req.user!.id },
+        { $pull: { recentlyViewed: { property: new Types.ObjectId(propertyId) } } }
+      );
+      await User.updateOne(
+        { _id: req.user!.id },
+        {
+          $push: {
+            recentlyViewed: {
+              $each: [{ property: new Types.ObjectId(propertyId), viewedAt: new Date() }],
+              $position: 0,
+              $slice: 8,
+            },
+          },
+        }
+      );
+
+      res.status(201).json({ message: 'View recorded' });
+    } catch {
+      res.status(500).json({ message: 'Unable to record property view' });
+    }
+  }
+);
+
+router.delete(
+  '/recently-viewed',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      await User.updateOne({ _id: req.user!.id }, { $set: { recentlyViewed: [] } });
+      res.json({ message: 'Recently viewed history cleared' });
+    } catch {
+      res.status(500).json({ message: 'Unable to clear recently viewed history' });
     }
   }
 );

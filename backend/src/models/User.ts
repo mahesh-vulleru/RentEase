@@ -28,12 +28,34 @@ export interface IUser extends Document {
     relationship?: string;
     phone?: string;
   };
+  housingPreferences?: {
+    preferredCity?: string;
+    maxBudget?: number;
+    minBedrooms?: number;
+    petFriendly?: boolean;
+  };
+  recentlyViewed?: {
+    property: mongoose.Types.ObjectId;
+    viewedAt: Date;
+  }[];
   isActive: boolean;
+  suspendedAt?: Date;
   tokenVersion: number;
   passwordChangedAt?: Date;
   lastLoginAt?: Date;
   resetPasswordTokenHash?: string;
   resetPasswordExpiresAt?: Date;
+  adminHistory?: {
+    action: 'created' | 'updated' | 'activate' | 'suspend' | 'restore' | 'roleChanged';
+    previousRole?: UserRole;
+    newRole?: UserRole;
+    previousStatus?: 'active' | 'inactive' | 'suspended';
+    newStatus?: 'active' | 'suspended';
+    reason?: string;
+    actor: mongoose.Types.ObjectId;
+    fields: string[];
+    at: Date;
+  }[];
   createdAt: Date;
   updatedAt: Date;
   comparePassword(candidatePassword: string): Promise<boolean>;
@@ -66,12 +88,41 @@ const userSchema = new Schema<IUser>(
       relationship: { type: String, trim: true, maxlength: 60 },
       phone: { type: String, trim: true, maxlength: 20 },
     },
+    housingPreferences: {
+      preferredCity: { type: String, trim: true, maxlength: 80 },
+      maxBudget: { type: Number, min: 0 },
+      minBedrooms: { type: Number, min: 0, max: 20 },
+      petFriendly: { type: Boolean, default: false },
+    },
+    recentlyViewed: [
+      {
+        property: { type: Schema.Types.ObjectId, ref: 'Property', required: true },
+        viewedAt: { type: Date, default: Date.now },
+      },
+    ],
     isActive: { type: Boolean, default: true },
+    suspendedAt: { type: Date, select: false },
     tokenVersion: { type: Number, default: 0 },
     passwordChangedAt: { type: Date },
     lastLoginAt: { type: Date },
     resetPasswordTokenHash: { type: String, select: false },
     resetPasswordExpiresAt: { type: Date, select: false },
+    adminHistory: {
+      select: false,
+      default: undefined,
+      type: [{
+        _id: false,
+        action: { type: String, enum: ['created', 'updated', 'activate', 'suspend', 'restore', 'roleChanged'], required: true },
+        previousRole: { type: String, enum: USER_ROLES },
+        newRole: { type: String, enum: USER_ROLES },
+        previousStatus: { type: String, enum: ['active', 'inactive', 'suspended'] },
+        newStatus: { type: String, enum: ['active', 'suspended'] },
+        reason: { type: String, trim: true, maxlength: 1000 },
+        actor: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+        fields: [String],
+        at: { type: Date, required: true },
+      }],
+    },
   },
   { timestamps: true }
 );

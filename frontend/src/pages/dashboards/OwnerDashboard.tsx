@@ -58,6 +58,16 @@ export function OwnerDashboard() {
   const [data, setData] = useState<OwnerDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [income, setIncome] = useState<{
+    totalRentReceived: number;
+    currentMonthIncome: number;
+    pendingRentAmount: number;
+    successfulPaymentsCount: number;
+  } | null>(null);
+  const [incomeLoading, setIncomeLoading] = useState(true);
+  const [incomeError, setIncomeError] = useState<string | null>(null);
+  const [incomeStart, setIncomeStart] = useState('');
+  const [incomeEnd, setIncomeEnd] = useState('');
 
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
@@ -72,9 +82,32 @@ export function OwnerDashboard() {
     }
   }, []);
 
+  const fetchIncome = useCallback(async () => {
+    setIncomeLoading(true);
+    setIncomeError(null);
+    try {
+      const params = new URLSearchParams();
+      if (incomeStart) params.set('startDate', incomeStart);
+      if (incomeEnd) params.set('endDate', incomeEnd);
+      const qs = params.toString();
+      const res = await apiFetch<{
+        totalRentReceived: number;
+        currentMonthIncome: number;
+        pendingRentAmount: number;
+        successfulPaymentsCount: number;
+      }>(`/v1/owner/dashboard/income${qs ? `?${qs}` : ''}`);
+      setIncome(res);
+    } catch (err) {
+      setIncomeError((err as Error).message || 'Failed to load rental income summary');
+    } finally {
+      setIncomeLoading(false);
+    }
+  }, [incomeStart, incomeEnd]);
+
   useEffect(() => {
     fetchDashboard();
-  }, [fetchDashboard]);
+    fetchIncome();
+  }, [fetchDashboard, fetchIncome]);
 
   if (loading) {
     return (
@@ -163,6 +196,60 @@ export function OwnerDashboard() {
           subtitle="Pending or overdue"
           icon={<Clock className="h-5 w-5" />}
         />
+      </div>
+
+      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <h2 className="text-base font-semibold text-slate-900">Rental Income Summary</h2>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <input
+              type="date"
+              value={incomeStart}
+              onChange={(e) => setIncomeStart(e.target.value)}
+              aria-label="Income start date"
+              className="rounded-lg border border-slate-300 px-2.5 py-1.5"
+            />
+            <span className="text-slate-400">to</span>
+            <input
+              type="date"
+              value={incomeEnd}
+              onChange={(e) => setIncomeEnd(e.target.value)}
+              aria-label="Income end date"
+              className="rounded-lg border border-slate-300 px-2.5 py-1.5"
+            />
+          </div>
+        </div>
+        {incomeLoading ? (
+          <div className="mt-4 h-20 animate-pulse rounded-lg bg-slate-100" />
+        ) : incomeError ? (
+          <div className="mt-3 flex items-center justify-between rounded-lg bg-rose-50 p-3 text-xs text-rose-700">
+            <span>{incomeError}</span>
+            <button onClick={fetchIncome} className="font-semibold underline">
+              Retry
+            </button>
+          </div>
+        ) : !income || (income.totalRentReceived === 0 && income.pendingRentAmount === 0 && income.successfulPaymentsCount === 0) ? (
+          <p className="mt-3 text-sm text-slate-500">No payment transactions found for the selected period.</p>
+        ) : (
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-lg bg-slate-50 p-3">
+              <p className="text-xs text-slate-500">Total Rent Received</p>
+              <p className="mt-1 text-lg font-bold text-slate-900">{currencyFmt.format(income.totalRentReceived)}</p>
+            </div>
+            <div className="rounded-lg bg-slate-50 p-3">
+              <p className="text-xs text-slate-500">Current Month Income</p>
+              <p className="mt-1 text-lg font-bold text-emerald-700">{currencyFmt.format(income.currentMonthIncome)}</p>
+            </div>
+            <div className="rounded-lg bg-slate-50 p-3">
+              <p className="text-xs text-slate-500">Pending Rent Amount</p>
+              <p className="mt-1 text-lg font-bold text-amber-700">{currencyFmt.format(income.pendingRentAmount)}</p>
+            </div>
+            <div className="rounded-lg bg-slate-50 p-3">
+              <p className="text-xs text-slate-500">Successful Payments</p>
+              <p className="mt-1 text-lg font-bold text-indigo-600">{income.successfulPaymentsCount}</p>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
