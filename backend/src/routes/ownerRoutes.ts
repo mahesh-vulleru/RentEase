@@ -143,4 +143,50 @@ router.get('/dashboard/income', protect, authorize('owner'), async (req: AuthReq
   }
 });
 
+router.get('/properties', protect, authorize('owner'), async (req: AuthRequest, res: Response) => {
+  try {
+    const ownerId = req.user!.id;
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 9));
+    const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+    const rawSearch = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 100) : '';
+
+    const filter: Record<string, unknown> = { owner: ownerId };
+    if (status && ['available', 'rented', 'maintenance', 'pending_approval', 'archived'].includes(status)) {
+      filter.status = status;
+    }
+    if (rawSearch) {
+      const regex = new RegExp(rawSearch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      filter.$or = [
+        { title: regex },
+        { 'address.street': regex },
+        { 'address.city': regex },
+        { 'address.state': regex },
+      ];
+    }
+
+    const [properties, total] = await Promise.all([
+      Property.find(filter)
+        .select('title address price type bedrooms bathrooms areaSqFt status images createdAt updatedAt')
+        .sort({ updatedAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      Property.countDocuments(filter),
+    ]);
+
+    res.json({
+      properties,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ message: (error as Error).message });
+  }
+});
+
 export default router;
