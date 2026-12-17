@@ -40,6 +40,12 @@ export interface IUser extends Document {
   lastLoginAt?: Date;
   resetPasswordTokenHash?: string;
   resetPasswordExpiresAt?: Date;
+  adminHistory?: {
+    action: 'created' | 'updated';
+    actor: mongoose.Types.ObjectId;
+    fields: string[];
+    at: Date;
+  }[];
   createdAt: Date;
   updatedAt: Date;
   comparePassword(candidatePassword: string): Promise<boolean>;
@@ -84,6 +90,17 @@ const userSchema = new Schema<IUser>(
     lastLoginAt: { type: Date },
     resetPasswordTokenHash: { type: String, select: false },
     resetPasswordExpiresAt: { type: Date, select: false },
+    adminHistory: {
+      select: false,
+      default: undefined,
+      type: [{
+        _id: false,
+        action: { type: String, enum: ['created', 'updated'], required: true },
+        actor: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+        fields: [String],
+        at: { type: Date, required: true },
+      }],
+    },
   },
   { timestamps: true }
 );
