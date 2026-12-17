@@ -12,6 +12,7 @@ import {
   UserCircle,
   Wrench,
 } from 'lucide-react';
+import { Property } from '../../types';
 import { StatCard } from '../../components/shared/StatCard';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
@@ -99,6 +100,14 @@ export function TenantDashboard() {
   const [submittingMaint, setSubmittingMaint] = useState(false);
   const [maintNotice, setMaintNotice] = useState('');
 
+  const [showVisitForm, setShowVisitForm] = useState(false);
+  const [visitProperties, setVisitProperties] = useState<Property[]>([]);
+  const [visitPropertyId, setVisitPropertyId] = useState('');
+  const [visitDate, setVisitDate] = useState('');
+  const [visitTimeSlot, setVisitTimeSlot] = useState('10:00 AM');
+  const [visitNotes, setVisitNotes] = useState('');
+  const [submittingVisit, setSubmittingVisit] = useState(false);
+
   const loadDashboard = useCallback(async () => {
     if (!token) {
       setLoading(false);
@@ -143,6 +152,49 @@ export function TenantDashboard() {
   useEffect(() => {
     void loadDashboard();
   }, [loadDashboard]);
+
+  useEffect(() => {
+    if (!showVisitForm || visitProperties.length > 0) return;
+    apiFetch<{ properties: Property[] }>('/properties')
+      .then((res) => {
+        const available = (res.properties ?? []).filter((p) => p.status === 'available');
+        setVisitProperties(available);
+        if (available.length > 0) setVisitPropertyId(available[0]._id);
+      })
+      .catch(() => undefined);
+  }, [showVisitForm, visitProperties.length]);
+
+  const handleScheduleVisit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setMaintNotice('');
+
+    if (!visitPropertyId || !visitDate || !visitTimeSlot.trim()) {
+      setError('Please select a property, date, and time slot for your visit.');
+      return;
+    }
+
+    setSubmittingVisit(true);
+    try {
+      await apiFetch('/tenant/visits', {
+        method: 'POST',
+        body: JSON.stringify({
+          propertyId: visitPropertyId,
+          visitDate,
+          timeSlot: visitTimeSlot.trim(),
+          notes: visitNotes.trim(),
+        }),
+      });
+      setVisitNotes('');
+      setShowVisitForm(false);
+      setMaintNotice('Property visit request submitted.');
+      await loadDashboard();
+    } catch (err) {
+      setError((err as Error).message || 'Unable to schedule property visit.');
+    } finally {
+      setSubmittingVisit(false);
+    }
+  };
 
   const handleCreateMaintenance = async (e: FormEvent) => {
     e.preventDefault();
@@ -198,6 +250,14 @@ export function TenantDashboard() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => setShowVisitForm((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+          >
+            <Calendar className="h-3.5 w-3.5" />
+            Schedule Visit
+          </button>
+          <button
+            type="button"
             onClick={() => setShowMaintForm((prev) => !prev)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
           >
@@ -236,6 +296,12 @@ export function TenantDashboard() {
           <FileText className="h-3.5 w-3.5 text-indigo-600" /> Applications ({overview?.applicationsCount ?? 0})
         </Link>
         <Link
+          to="/dashboard/tenant/payments"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+        >
+          <CreditCard className="h-3.5 w-3.5 text-emerald-600" /> Leases & Payments
+        </Link>
+        <Link
           to="/dashboard/profile"
           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
         >
@@ -259,6 +325,69 @@ export function TenantDashboard() {
         <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
           {maintNotice}
         </div>
+      )}
+
+      {showVisitForm && (
+        <form
+          onSubmit={handleScheduleVisit}
+          className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-5 shadow-sm"
+        >
+          <h2 className="text-sm font-semibold text-slate-900">Schedule a Property Visit</h2>
+          <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            <select
+              value={visitPropertyId}
+              onChange={(e) => setVisitPropertyId(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="">Select available property</option>
+              {visitProperties.map((p) => (
+                <option key={p._id} value={p._id}>
+                  {p.title}
+                </option>
+              ))}
+            </select>
+            <input
+              type="date"
+              required
+              value={visitDate}
+              onChange={(e) => setVisitDate(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+            <select
+              value={visitTimeSlot}
+              onChange={(e) => setVisitTimeSlot(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="10:00 AM">10:00 AM</option>
+              <option value="12:00 PM">12:00 PM</option>
+              <option value="02:30 PM">02:30 PM</option>
+              <option value="04:30 PM">04:30 PM</option>
+            </select>
+          </div>
+          <input
+            type="text"
+            value={visitNotes}
+            onChange={(e) => setVisitNotes(e.target.value)}
+            placeholder="Optional notes for the agent or owner..."
+            className="mt-3 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+          />
+          <div className="mt-3 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowVisitForm(false)}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submittingVisit || !token}
+              className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+            >
+              {submittingVisit ? 'Scheduling...' : 'Request Visit'}
+            </button>
+          </div>
+        </form>
       )}
 
       {showMaintForm && (
