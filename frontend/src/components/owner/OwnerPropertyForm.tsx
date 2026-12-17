@@ -2,6 +2,7 @@ import { FormEvent, useState } from 'react';
 import { CheckCircle2, Loader2, RotateCcw } from 'lucide-react';
 import { createProperty } from '../../services/api';
 import type { Property, PropertyType } from '../../types';
+import { PropertyImageUpload } from './PropertyImageUpload';
 import {
   INITIAL_PROPERTY_FORM_VALUES,
   PropertyFormErrors,
@@ -34,6 +35,7 @@ interface OwnerPropertyFormProps {
 
 export function OwnerPropertyForm({ onSuccess }: OwnerPropertyFormProps) {
   const [values, setValues] = useState<PropertyFormValues>(INITIAL_PROPERTY_FORM_VALUES);
+  const [images, setImages] = useState<string[]>([]);
   const [errors, setErrors] = useState<PropertyFormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -59,6 +61,7 @@ export function OwnerPropertyForm({ onSuccess }: OwnerPropertyFormProps) {
 
   const handleReset = () => {
     setValues(INITIAL_PROPERTY_FORM_VALUES);
+    setImages([]);
     setErrors({});
     setSubmitError(null);
     setSuccessMessage(null);
@@ -103,9 +106,11 @@ export function OwnerPropertyForm({ onSuccess }: OwnerPropertyFormProps) {
         },
         ...(location ? { location } : {}),
         amenities: values.amenities,
+        ...(images.length > 0 ? { images } : {}),
       });
 
       setValues(INITIAL_PROPERTY_FORM_VALUES);
+      setImages([]);
       setErrors({});
       setSuccessMessage(`Property "${property.title}" listed successfully.`);
       onSuccess?.(property);
@@ -407,6 +412,10 @@ export function OwnerPropertyForm({ onSuccess }: OwnerPropertyFormProps) {
               );
             })}
           </div>
+        </div>
+
+        <div className="sm:col-span-2">
+          <PropertyImageUpload images={images} onChange={setImages} />
         </div>
       </div>
 
