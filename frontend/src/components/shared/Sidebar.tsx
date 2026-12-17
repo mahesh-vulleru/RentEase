@@ -5,6 +5,7 @@ import {
   Calendar,
   CreditCard,
   FileText,
+  Heart,
   Home,
   LayoutDashboard,
   LogOut,
@@ -22,6 +23,7 @@ const roleNavItems: Record<UserRole, { label: string; to: string; icon: React.Co
   tenant: [
     { label: 'Overview', to: '/dashboard/tenant', icon: LayoutDashboard },
     { label: 'Browse Properties', to: '/properties', icon: Home },
+    { label: 'Saved Properties', to: '/dashboard/tenant/saved', icon: Heart },
     { label: 'Rent Payments', to: '/dashboard/tenant', icon: CreditCard },
     { label: 'Maintenance', to: '/dashboard/tenant', icon: Wrench },
     { label: 'Profile', to: '/dashboard/profile', icon: UserCircle },

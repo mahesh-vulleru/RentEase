@@ -8,6 +8,7 @@ import { Application } from '../models/Application.js';
 import { Lease } from '../models/Lease.js';
 import { MaintenanceRequest } from '../models/MaintenanceRequest.js';
 import { Payment } from '../models/Payment.js';
+import { SavedProperty } from '../models/SavedProperty.js';
 import { User } from '../models/User.js';
 import tenantRoutes from '../routes/tenantRoutes.js';
 
@@ -50,6 +51,7 @@ describe('GET /api/tenant/dashboard', () => {
   const origPaymentFind = Payment.find.bind(Payment);
   const origMaintFind = MaintenanceRequest.find.bind(MaintenanceRequest);
   const origAppFind = Application.find.bind(Application);
+  const origSavedCount = SavedProperty.countDocuments.bind(SavedProperty);
 
   afterEach(() => {
     User.findById = origUserFindById;
@@ -57,6 +59,7 @@ describe('GET /api/tenant/dashboard', () => {
     Payment.find = origPaymentFind;
     MaintenanceRequest.find = origMaintFind;
     Application.find = origAppFind;
+    SavedProperty.countDocuments = origSavedCount;
   });
 
   it('rejects unauthenticated requests with 401', async () => {
@@ -97,21 +100,16 @@ describe('GET /api/tenant/dashboard', () => {
     const queriedFilters: Record<string, unknown>[] = [];
 
     User.findById = (() => ({
-      select: (fields: string) => {
-        if (fields === '-password') {
-          return Promise.resolve({
-            id: 'tenant-1',
-            role: 'tenant',
-            email: 'tenant@example.com',
-            name: 'Tenant One',
-            isActive: true,
-          });
-        }
-        return {
-          lean: async () => ({ savedProperties: ['p1', 'p2'] }),
-        };
-      },
+      select: async () => ({
+        id: 'tenant-1',
+        role: 'tenant',
+        email: 'tenant@example.com',
+        name: 'Tenant One',
+        isActive: true,
+      }),
     })) as unknown as typeof User.findById;
+
+    SavedProperty.countDocuments = (async () => 2) as unknown as typeof SavedProperty.countDocuments;
 
     Lease.find = ((filter: Record<string, unknown>) => {
       queriedFilters.push(filter);
