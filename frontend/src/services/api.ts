@@ -30,21 +30,43 @@ export async function createProperty(payload: CreatePropertyPayload): Promise<{ 
   });
 }
 
-export async function uploadPropertyImages(files: File[]): Promise<{ images: string[] }> {
-  const token = localStorage.getItem('rentease_token');
-  const formData = new FormData();
-  files.forEach((file) => formData.append('images', file));
+export function uploadPropertyImages(
+  files: File[],
+  onProgress?: (percent: number) => void
+): Promise<{ images: string[] }> {
+  return new Promise((resolve, reject) => {
+    const token = localStorage.getItem('rentease_token');
+    const formData = new FormData();
+    files.forEach((file) => formData.append('images', file));
 
-  const response = await fetch(`${API_BASE}/uploads/images`, {
-    method: 'POST',
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    body: formData,
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API_BASE}/uploads/images`);
+    if (token) {
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    }
+
+    if (onProgress) {
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) {
+          onProgress(Math.round((event.loaded / event.total) * 100));
+        }
+      };
+    }
+
+    xhr.onload = () => {
+      try {
+        const data = JSON.parse(xhr.responseText || '{}') as { images?: string[]; message?: string };
+        if (xhr.status >= 200 && xhr.status < 300 && data.images) {
+          resolve({ images: data.images });
+        } else {
+          reject(new Error(data.message || `HTTP ${xhr.status}`));
+        }
+      } catch {
+        reject(new Error(`HTTP ${xhr.status}`));
+      }
+    };
+
+    xhr.onerror = () => reject(new Error('Network error during image upload'));
+    xhr.send(formData);
   });
-
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: 'Image upload failed' }));
-    throw new Error(error.message || `HTTP ${response.status}`);
-  }
-
-  return response.json() as Promise<{ images: string[] }>;
 }

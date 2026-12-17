@@ -1,8 +1,9 @@
-import { FormEvent, useState } from 'react';
-import { CheckCircle2, Loader2, RotateCcw } from 'lucide-react';
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Loader2, RotateCcw, Star, X } from 'lucide-react';
 import { createProperty } from '../../services/api';
 import type { Property, PropertyType } from '../../types';
 import { PropertyImageUpload } from './PropertyImageUpload';
+import { ALLOWED_IMAGE_TYPES, MAX_IMAGE_SIZE_BYTES } from '../../utils/imageUploadValidation';
 import {
   INITIAL_PROPERTY_FORM_VALUES,
   PropertyFormErrors,
@@ -36,10 +37,76 @@ interface OwnerPropertyFormProps {
 export function OwnerPropertyForm({ onSuccess }: OwnerPropertyFormProps) {
   const [values, setValues] = useState<PropertyFormValues>(INITIAL_PROPERTY_FORM_VALUES);
   const [images, setImages] = useState<string[]>([]);
+  const [previews, setPreviews] = useState<{ key: string; url: string }[]>([]);
+  const [coverKey, setCoverKey] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const previewInputRef = useRef<HTMLInputElement>(null);
+  const previewsRef = useRef(previews);
+  previewsRef.current = previews;
   const [errors, setErrors] = useState<PropertyFormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      previewsRef.current.forEach((item) => URL.revokeObjectURL(item.url));
+    };
+  }, []);
+
+  const handlePreviewChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    const errors: string[] = [];
+    const nextItems: { key: string; url: string }[] = [];
+    const maxPreviewImages = 5;
+
+    for (const file of files) {
+      if (previews.length + nextItems.length >= maxPreviewImages) {
+        errors.push(`Maximum of ${maxPreviewImages} images allowed.`);
+        break;
+      }
+      if (!ALLOWED_IMAGE_TYPES.includes(file.type as (typeof ALLOWED_IMAGE_TYPES)[number])) {
+        errors.push(`${file.name}: unsupported format (JPEG, JPG, PNG, WEBP only).`);
+        continue;
+      }
+      if (file.size > MAX_IMAGE_SIZE_BYTES) {
+        errors.push(`${file.name}: exceeds 5 MB size limit.`);
+        continue;
+      }
+
+      const key = `${file.name}-${file.size}-${file.lastModified}`;
+      const isDuplicate =
+        previews.some((item) => item.key === key) || nextItems.some((item) => item.key === key);
+      if (isDuplicate) {
+        continue;
+      }
+
+      nextItems.push({ key, url: URL.createObjectURL(file) });
+    }
+
+    setPreviewError(errors.length > 0 ? errors.join(' ') : null);
+    if (nextItems.length > 0) {
+      setPreviews((prev) => [...prev, ...nextItems]);
+      if (!coverKey) {
+        setCoverKey(nextItems[0].key);
+      }
+    }
+    e.target.value = '';
+  };
+
+  const handleRemovePreview = (key: string) => {
+    setPreviews((prev) => {
+      const target = prev.find((item) => item.key === key);
+      if (target) URL.revokeObjectURL(target.url);
+      const remaining = prev.filter((item) => item.key !== key);
+      if (coverKey === key) {
+        setCoverKey(remaining[0]?.key ?? null);
+      }
+      return remaining;
+    });
+  };
 
   const handleChange = (field: keyof PropertyFormValues, value: string) => {
     setValues((prev) => ({ ...prev, [field]: value }));
@@ -412,6 +479,74 @@ export function OwnerPropertyForm({ onSuccess }: OwnerPropertyFormProps) {
               );
             })}
           </div>
+        </div>
+
+        <div className="sm:col-span-2">
+          <label htmlFor="property-image-preview" className="block text-sm font-medium text-slate-700">
+            Quick Image Preview
+          </label>
+          <input
+            ref={previewInputRef}
+            id="property-image-preview"
+            type="file"
+            multiple
+            disabled={previews.length >= 5}
+            accept="image/jpeg,image/png,image/webp"
+            onChange={handlePreviewChange}
+            className="mt-1 block w-full text-sm text-slate-600 file:mr-3 file:rounded-lg file:border file:border-slate-300 file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-slate-700 hover:file:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          />
+          {previews.length >= 5 && !previewError && (
+            <p className="mt-1 text-xs text-amber-600">Maximum of 5 images reached.</p>
+          )}
+          {previewError && (
+            <p role="alert" className="mt-1 text-xs text-red-600">
+              {previewError}
+            </p>
+          )}
+          {previews.length > 0 && (
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {previews.map((item, index) => {
+                const isCover = item.key === coverKey;
+                return (
+                  <div
+                    key={item.key}
+                    className={`relative overflow-hidden rounded-lg border ${
+                      isCover ? 'border-indigo-500 ring-1 ring-indigo-500' : 'border-slate-200'
+                    }`}
+                  >
+                    <img
+                      src={item.url}
+                      alt={`Selected property preview ${index + 1}`}
+                      className="h-28 w-full object-cover"
+                    />
+                    {isCover && (
+                      <span className="absolute left-1.5 top-1.5 rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                        Cover
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleRemovePreview(item.key)}
+                      aria-label={`Remove selected image ${index + 1}`}
+                      className="absolute right-1.5 top-1.5 rounded-lg border border-slate-300 bg-white p-1 text-slate-600 hover:bg-slate-50 hover:text-red-600"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                    {!isCover && (
+                      <button
+                        type="button"
+                        onClick={() => setCoverKey(item.key)}
+                        className="flex w-full items-center justify-center gap-1 border-t border-slate-200 bg-white py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        <Star className="h-3 w-3 text-amber-500" />
+                        Set as Cover
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="sm:col-span-2">

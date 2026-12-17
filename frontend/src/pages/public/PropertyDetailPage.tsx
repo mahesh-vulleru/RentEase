@@ -1,13 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Bath, BedDouble, MapPin, Maximize } from 'lucide-react';
+import { ArrowLeft, Bath, BedDouble, Heart, MapPin, Maximize } from 'lucide-react';
 import { Property } from '../../types';
 import { apiFetch } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 
 export function PropertyDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const { user, token } = useAuth();
   const [property, setProperty] = useState<Property | null>(null);
+  const [isSaved, setIsSaved] = useState(false);
+  const [savingFav, setSavingFav] = useState(false);
+  const [saveMessage, setSaveMessage] = useState('');
+
+  const canSave = Boolean(token && user && (user.role === 'tenant' || user.role === 'admin'));
 
   useEffect(() => {
     if (!id) return;
@@ -31,6 +38,37 @@ export function PropertyDetailPage() {
       });
   }, [id]);
 
+  useEffect(() => {
+    if (!canSave || !id) return;
+    apiFetch<{ savedProperties: { property: Property }[] }>('/tenant/saved-properties')
+      .then((res) => {
+        setIsSaved((res.savedProperties ?? []).some((item) => item.property._id === id));
+      })
+      .catch(() => undefined);
+  }, [canSave, id]);
+
+  const handleToggleSave = async () => {
+    if (!id || !canSave) return;
+    setSavingFav(true);
+    setSaveMessage('');
+    try {
+      if (isSaved) {
+        await apiFetch(`/tenant/saved-properties/${id}`, { method: 'DELETE' });
+        setIsSaved(false);
+      } else {
+        await apiFetch('/tenant/saved-properties', {
+          method: 'POST',
+          body: JSON.stringify({ propertyId: id }),
+        });
+        setIsSaved(true);
+      }
+    } catch (err) {
+      setSaveMessage((err as Error).message || 'Unable to update favourites.');
+    } finally {
+      setSavingFav(false);
+    }
+  };
+
   if (!property) {
     return <div className="mx-auto max-w-5xl px-4 py-12 text-slate-500">Loading property details...</div>;
   }
@@ -53,7 +91,35 @@ export function PropertyDetailPage() {
               {property.address.street}, {property.address.city}, {property.address.state} {property.address.zipCode}
             </p>
           </div>
-          <div className="text-2xl font-bold text-indigo-600">${property.price.toLocaleString()}/mo</div>
+          <div className="flex flex-col items-end gap-2">
+            <div className="text-2xl font-bold text-indigo-600">${property.price.toLocaleString()}/mo</div>
+            {canSave && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={savingFav}
+                  onClick={() => void handleToggleSave()}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                    isSaved
+                      ? 'border-rose-200 bg-rose-50 text-rose-600'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <Heart className={`h-3.5 w-3.5 ${isSaved ? 'fill-current' : ''}`} />
+                  {isSaved ? 'Saved to Favourites' : 'Save Property'}
+                </button>
+                {property.status === 'available' && (
+                  <Link
+                    to={`/dashboard/tenant/applications?propertyId=${property._id}`}
+                    className="inline-flex items-center rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                  >
+                    Apply to Rent
+                  </Link>
+                )}
+              </div>
+            )}
+            {saveMessage && <p className="text-xs text-rose-600">{saveMessage}</p>}
+          </div>
         </div>
 
         <div className="mt-6 flex gap-6 border-y border-slate-100 py-4 text-sm text-slate-700">

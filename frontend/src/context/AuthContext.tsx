@@ -15,6 +15,8 @@ interface AuthContextValue {
     phone?: string;
   }) => Promise<void>;
   logout: () => void;
+  updateProfileUser: (nextUser: User) => void;
+  refreshToken: (nextToken: string) => void;
   demoLoginAs: (role: UserRole) => void;
 }
 
@@ -92,6 +94,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   };
 
+  const updateProfileUser = (nextUser: User) => {
+    localStorage.setItem('rentease_user', JSON.stringify(nextUser));
+    setUser(nextUser);
+  };
+
+  const refreshToken = (nextToken: string) => {
+    localStorage.setItem('rentease_token', nextToken);
+    setToken(nextToken);
+  };
+
   const demoLoginAs = (role: UserRole) => {
     const demoUser: User = {
       id: `demo-${role}`,
@@ -104,7 +116,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, register, logout, demoLoginAs }}>
+    <AuthContext.Provider
+      value={{ user, token, loading, login, register, logout, updateProfileUser, refreshToken, demoLoginAs }}
+    >
       {children}
     </AuthContext.Provider>
   );
