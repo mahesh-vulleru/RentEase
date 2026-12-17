@@ -1,5 +1,5 @@
 import { ChangeEvent, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, CheckCircle2, ImagePlus, Loader2, Star, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, ImagePlus, Loader2, RotateCcw, Star, Trash2 } from 'lucide-react';
 import { uploadPropertyImages } from '../../services/api';
 import {
   moveImageItem,
@@ -17,7 +17,30 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadSuccess, setUploadSuccess] = useState(false);
+  const [failedFiles, setFailedFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
+
+  const performUpload = async (filesToUpload: File[]) => {
+    setIsUploading(true);
+    setUploadProgress(null);
+    setUploadSuccess(false);
+    setError(null);
+    try {
+      const result = await uploadPropertyImages(filesToUpload, (percent) => {
+        setUploadProgress(percent);
+      });
+      onChange([...images, ...result.images]);
+      setFailedFiles([]);
+      setUploadSuccess(true);
+    } catch (err) {
+      setUploadSuccess(false);
+      setFailedFiles(filesToUpload);
+      setError(err instanceof Error ? err.message : 'Failed to upload images');
+    } finally {
+      setIsUploading(false);
+      setUploadProgress(null);
+    }
+  };
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
@@ -37,23 +60,8 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
       return;
     }
 
-    setIsUploading(true);
-    setUploadProgress(null);
-    setUploadSuccess(false);
-    try {
-      const result = await uploadPropertyImages(valid as File[], (percent) => {
-        setUploadProgress(percent);
-      });
-      onChange([...images, ...result.images]);
-      setUploadSuccess(true);
-    } catch (err) {
-      setUploadSuccess(false);
-      setError(err instanceof Error ? err.message : 'Failed to upload images');
-    } finally {
-      setIsUploading(false);
-      setUploadProgress(null);
-      e.target.value = '';
-    }
+    await performUpload(valid as File[]);
+    e.target.value = '';
   };
 
   const handleRemove = (index: number) => {
@@ -118,9 +126,19 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
       )}
 
       {error && (
-        <p role="alert" className="text-xs text-red-600">
-          {error}
-        </p>
+        <div role="alert" className="flex items-center justify-between gap-2 text-xs text-red-600">
+          <span>{error}</span>
+          {failedFiles.length > 0 && !isUploading && (
+            <button
+              type="button"
+              onClick={() => performUpload(failedFiles)}
+              className="inline-flex shrink-0 items-center gap-1 rounded border border-red-300 bg-white px-2 py-1 font-medium text-red-700 hover:bg-red-50"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Retry
+            </button>
+          )}
+        </div>
       )}
 
       {images.length > 0 && (
