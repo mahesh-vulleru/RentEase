@@ -37,6 +37,17 @@ interface TenantDashboardData {
     savedPropertiesCount: number;
     upcomingVisitsCount?: number;
   };
+  activeLease?: {
+    _id: string;
+    startDate: string;
+    endDate: string;
+    monthlyRent: number;
+    securityDeposit: number;
+    status: string;
+    renewalStatus?: string;
+    renewalTermMonths?: number;
+    property?: { _id?: string; title?: string };
+  } | null;
   recentPayments: {
     _id: string;
     amount: number;
@@ -123,6 +134,10 @@ export function TenantDashboard() {
   const [activity, setActivity] = useState<ActivityItem[]>([]);
   const [activityCategory, setActivityCategory] = useState<'all' | 'payment' | 'application' | 'maintenance' | 'visit'>('all');
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
+
+  const [renewalTerm, setRenewalTerm] = useState<6 | 12 | 24>(12);
+  const [renewalNote, setRenewalNote] = useState('');
+  const [submittingLeaseAction, setSubmittingLeaseAction] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     if (!token) {
@@ -253,7 +268,43 @@ export function TenantDashboard() {
     }
   };
 
+  const handleLeaseAction = async (action: 'renew' | 'move_out') => {
+    const leaseId = data?.activeLease?._id;
+    if (!leaseId || !token) return;
+    setError('');
+    setMaintNotice('');
+    setSubmittingLeaseAction(true);
+    try {
+      const res = await apiFetch<{ message: string }>(`/tenant/leases/${leaseId}/renewal-request`, {
+        method: 'POST',
+        body: JSON.stringify({
+          action,
+          ...(action === 'renew' ? { termMonths: renewalTerm } : {}),
+          ...(renewalNote.trim() ? { note: renewalNote.trim() } : {}),
+        }),
+      });
+      setRenewalNote('');
+      setMaintNotice(res.message);
+      await loadDashboard();
+    } catch (err) {
+      setError((err as Error).message || 'Unable to submit lease request.');
+    } finally {
+      setSubmittingLeaseAction(false);
+    }
+  };
+
   const overview = data?.overview;
+  const activeLease = data?.activeLease;
+  const leaseProgress = (() => {
+    if (!activeLease) return null;
+    const start = new Date(activeLease.startDate).getTime();
+    const end = new Date(activeLease.endDate).getTime();
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+    const now = Date.now();
+    const pct = Math.min(100, Math.max(0, Math.round(((now - start) / (end - start)) * 100)));
+    const daysRemaining = Math.max(0, Math.ceil((end - now) / 86_400_000));
+    return { pct, daysRemaining };
+  })();
   const visibleActivity = activity
     .filter((item) => !dismissedIds.includes(item.id))
     .filter((item) => activityCategory === 'all' || item.category === activityCategory);
@@ -509,6 +560,79 @@ export function TenantDashboard() {
               icon={<Calendar className="h-5 w-5" />}
             />
           </div>
+
+          {activeLease && (
+            <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base font-semibold text-slate-900">
+                      Active Lease: {activeLease.property?.title ?? 'Current Residence'}
+                    </h2>
+                    {activeLease.renewalStatus && activeLease.renewalStatus !== 'none' && (
+                      <StatusBadge status={activeLease.renewalStatus} />
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {formatDate(activeLease.startDate)} – {formatDate(activeLease.endDate)} · $
+                    {activeLease.monthlyRent.toLocaleString()}/mo · Deposit: $
+                    {activeLease.securityDeposit.toLocaleString()}
+                  </p>
+                </div>
+                {leaseProgress && (
+                  <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
+                    {leaseProgress.daysRemaining} days remaining ({leaseProgress.pct}% elapsed)
+                  </span>
+                )}
+              </div>
+
+              {leaseProgress && (
+                <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className="h-full rounded-full bg-indigo-600 transition-all"
+                    style={{ width: `${leaseProgress.pct}%` }}
+                  />
+                </div>
+              )}
+
+              {(!activeLease.renewalStatus || activeLease.renewalStatus === 'none') && (
+                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
+                  <select
+                    value={renewalTerm}
+                    onChange={(e) => setRenewalTerm(Number(e.target.value) as 6 | 12 | 24)}
+                    className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value={6}>Renew 6 months</option>
+                    <option value={12}>Renew 12 months</option>
+                    <option value={24}>Renew 24 months</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={renewalNote}
+                    onChange={(e) => setRenewalNote(e.target.value)}
+                    placeholder="Optional note for owner..."
+                    className="min-w-[180px] flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={submittingLeaseAction}
+                    onClick={() => void handleLeaseAction('renew')}
+                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                  >
+                    Request Renewal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submittingLeaseAction}
+                    onClick={() => void handleLeaseAction('move_out')}
+                    className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-60"
+                  >
+                    Submit Move-Out Notice
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="grid gap-6 lg:grid-cols-2">
             <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
