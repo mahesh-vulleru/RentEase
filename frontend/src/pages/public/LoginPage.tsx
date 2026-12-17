@@ -7,7 +7,7 @@ import { UserRole } from '../../types';
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function LoginPage() {
-  const { login, demoLoginAs } = useAuth();
+  const { login, register } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const fromPath = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
@@ -118,9 +118,31 @@ export function LoginPage() {
               <button
                 key={role}
                 type="button"
-                onClick={() => {
-                  demoLoginAs(role);
-                  navigate(`/dashboard/${role}`);
+                onClick={async () => {
+                  setError('');
+                  const demoEmail = `${role}@rentease.demo`;
+                  const demoPass = 'Demo1234!';
+                  try {
+                    await login(demoEmail, demoPass);
+                    navigate(`/dashboard/${role}`);
+                  } catch {
+                    if (role !== 'admin') {
+                      try {
+                        await register({
+                          name: `Demo ${role.charAt(0).toUpperCase() + role.slice(1)}`,
+                          email: demoEmail,
+                          password: demoPass,
+                          role,
+                        });
+                        navigate(`/dashboard/${role}`);
+                        return;
+                      } catch (regErr) {
+                        setError((regErr as Error).message);
+                        return;
+                      }
+                    }
+                    setError('Demo admin account is not seeded. Please sign in with your admin credentials.');
+                  }
                 }}
                 className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium capitalize text-slate-700 hover:bg-slate-50"
               >

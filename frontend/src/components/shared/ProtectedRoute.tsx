@@ -9,7 +9,7 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ allowedRoles, requiredPermissions }: ProtectedRouteProps) {
-  const { user, loading } = useAuth();
+  const { user, token, loading } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -20,7 +20,7 @@ export function ProtectedRoute({ allowedRoles, requiredPermissions }: ProtectedR
     );
   }
 
-  if (!user) {
+  if (!user || !token) {
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
