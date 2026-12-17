@@ -64,6 +64,7 @@ export interface CreatePropertyPayload {
     lng?: number;
   };
   amenities: string[];
+  images?: string[];
 }
 
 export interface DashboardStats {
