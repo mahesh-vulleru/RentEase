@@ -43,7 +43,7 @@ const roleNavItems: Record<UserRole, { label: string; to: string; icon: React.Co
     { label: 'Clients & Leads', to: '/dashboard/agent/leads', icon: Users },
     { label: 'Visit Schedule', to: '/dashboard/agent/visits', icon: Calendar },
     { label: 'Rental Agreements', to: '/dashboard/agent/agreements', icon: FileText },
-    { label: 'Payments', to: '/dashboard/agent', icon: CreditCard },
+    { label: 'Payments', to: '/dashboard/agent/payments', icon: CreditCard },
     { label: 'Maintenance', to: '/dashboard/agent', icon: Wrench },
     { label: 'Messages', to: '/dashboard/agent', icon: MessageSquare },
     { label: 'Notifications', to: '/dashboard/agent', icon: Bell },
