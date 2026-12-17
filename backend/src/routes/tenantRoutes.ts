@@ -12,6 +12,7 @@ import { Visit } from '../models/Visit.js';
 
 const router = Router();
 const MAINTENANCE_PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
+const MAINTENANCE_STATUSES = ['open', 'in_progress', 'resolved', 'closed'] as const;
 const PAYMENT_METHODS = ['card', 'bank_transfer', 'ach', 'cash'] as const;
 
 router.get('/dashboard', protect, authorize('tenant', 'admin'), async (req: AuthRequest, res: Response) => {
@@ -640,6 +641,146 @@ router.post(
       });
     } catch {
       res.status(500).json({ message: 'Unable to schedule property visit' });
+    }
+  }
+);
+
+router.get(
+  '/maintenance',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const filter: Record<string, unknown> = { tenant: req.user!.id };
+      const status = typeof req.query.status === 'string' ? req.query.status.trim().toLowerCase() : '';
+      if (status) {
+        if (!MAINTENANCE_STATUSES.includes(status as (typeof MAINTENANCE_STATUSES)[number])) {
+          res.status(400).json({ message: 'Invalid maintenance status filter' });
+          return;
+        }
+        filter.status = status;
+      }
+
+      const maintenanceRequests = await MaintenanceRequest.find(filter)
+        .populate('property', 'title address')
+        .populate('assignedAgent', 'name email')
+        .sort({ createdAt: -1 })
+        .lean();
+
+      res.json({ maintenanceRequests });
+    } catch {
+      res.status(500).json({ message: 'Unable to load maintenance requests' });
+    }
+  }
+);
+
+router.patch(
+  '/maintenance/:id/close',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid maintenance request identifier' });
+        return;
+      }
+
+      const request = await MaintenanceRequest.findById(id);
+      if (!request) {
+        res.status(404).json({ message: 'Maintenance request not found' });
+        return;
+      }
+
+      if (req.user!.role !== 'admin' && String(request.tenant) !== req.user!.id) {
+        res.status(403).json({ message: 'Forbidden: cannot modify another tenant request' });
+        return;
+      }
+
+      if (request.status === 'closed') {
+        res.status(400).json({ message: 'Maintenance request is already closed' });
+        return;
+      }
+
+      request.status = 'closed';
+      request.resolvedAt = request.resolvedAt ?? new Date();
+      await request.save();
+
+      res.json({
+        message: 'Maintenance request closed',
+        maintenanceRequest: request,
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to close maintenance request' });
+    }
+  }
+);
+
+router.get(
+  '/visits',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const visits = await Visit.find({ tenantEmail: req.user!.email.toLowerCase() })
+        .populate('property', 'title address')
+        .populate('agent', 'name email')
+        .sort({ visitDate: 1 })
+        .lean();
+
+      res.json({ visits });
+    } catch {
+      res.status(500).json({ message: 'Unable to load scheduled visits' });
+    }
+  }
+);
+
+router.patch(
+  '/visits/:id/cancel',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid visit identifier' });
+        return;
+      }
+
+      const visit = await Visit.findById(id);
+      if (!visit) {
+        res.status(404).json({ message: 'Visit not found' });
+        return;
+      }
+
+      if (
+        req.user!.role !== 'admin' &&
+        visit.tenantEmail.toLowerCase() !== req.user!.email.toLowerCase()
+      ) {
+        res.status(403).json({ message: 'Forbidden: cannot cancel another tenant visit' });
+        return;
+      }
+
+      if (visit.status !== 'Pending' && visit.status !== 'Confirmed') {
+        res.status(400).json({ message: 'Only pending or confirmed visits can be cancelled' });
+        return;
+      }
+
+      visit.status = 'Cancelled';
+      visit.history.push({
+        status: 'Cancelled',
+        changedBy: new Types.ObjectId(req.user!.id),
+        changedAt: new Date(),
+        note: 'Cancelled by tenant',
+      });
+      await visit.save();
+
+      res.json({
+        message: 'Property visit cancelled',
+        visit,
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to cancel property visit' });
     }
   }
 );
