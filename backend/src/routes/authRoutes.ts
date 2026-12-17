@@ -5,6 +5,7 @@ import { env } from '../config/env.js';
 import { AuthRequest, protect } from '../middleware/auth.js';
 import { User, UserRole } from '../models/User.js';
 import { hashOpaqueToken, isValidEmail, validatePasswordStrength } from '../utils/auth.js';
+import { ROLE_PERMISSIONS } from '../utils/permissions.js';
 
 const router = Router();
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -190,7 +191,19 @@ router.post('/logout', protect, async (req: AuthRequest, res: Response) => {
 });
 
 router.get('/me', protect, (req: AuthRequest, res: Response) => {
-  res.json({ user: req.user });
+  const role = req.user?.role ?? 'tenant';
+  res.json({
+    user: req.user,
+    permissions: ROLE_PERMISSIONS[role],
+  });
+});
+
+router.get('/permissions', protect, (req: AuthRequest, res: Response) => {
+  const role = req.user?.role ?? 'tenant';
+  res.json({
+    role,
+    permissions: ROLE_PERMISSIONS[role],
+  });
 });
 
 router.post('/forgot-password', async (req, res: Response) => {
