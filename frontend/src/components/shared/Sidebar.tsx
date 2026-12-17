@@ -25,7 +25,7 @@ const roleNavItems: Record<UserRole, { label: string; to: string; icon: React.Co
     { label: 'Browse Properties', to: '/properties', icon: Home },
     { label: 'Saved Properties', to: '/dashboard/tenant/saved', icon: Heart },
     { label: 'Applications', to: '/dashboard/tenant/applications', icon: FileText },
-    { label: 'Rent Payments', to: '/dashboard/tenant', icon: CreditCard },
+    { label: 'Rent Payments', to: '/dashboard/tenant/payments', icon: CreditCard },
     { label: 'Maintenance', to: '/dashboard/tenant', icon: Wrench },
     { label: 'Profile', to: '/dashboard/profile', icon: UserCircle },
     { label: 'Settings', to: '/dashboard/tenant/settings', icon: Settings },

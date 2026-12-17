@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Router, Response } from 'express';
 import { Types } from 'mongoose';
 import { AuthRequest, authorize, protect } from '../middleware/auth.js';
@@ -11,6 +12,7 @@ import { Visit } from '../models/Visit.js';
 
 const router = Router();
 const MAINTENANCE_PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
+const PAYMENT_METHODS = ['card', 'bank_transfer', 'ach', 'cash'] as const;
 
 router.get('/dashboard', protect, authorize('tenant', 'admin'), async (req: AuthRequest, res: Response) => {
   try {
@@ -458,6 +460,186 @@ router.patch(
       });
     } catch {
       res.status(500).json({ message: 'Unable to withdraw application' });
+    }
+  }
+);
+
+router.get(
+  '/payments',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const tenantId = req.user!.id;
+      const [leases, payments] = await Promise.all([
+        Lease.find({ tenant: tenantId })
+          .populate('property', 'title address price')
+          .populate('owner', 'name email')
+          .sort({ startDate: -1 })
+          .lean(),
+        Payment.find({ tenant: tenantId })
+          .populate('lease', 'monthlyRent startDate endDate status')
+          .sort({ dueDate: -1 })
+          .lean(),
+      ]);
+
+      const totalPaid = payments
+        .filter((p) => p.status === 'paid')
+        .reduce((sum, p) => sum + (p.amount || 0), 0);
+      const totalPending = payments
+        .filter((p) => p.status === 'pending')
+        .reduce((sum, p) => sum + (p.amount || 0), 0);
+      const totalOverdue = payments
+        .filter((p) => p.status === 'overdue')
+        .reduce((sum, p) => sum + (p.amount || 0), 0);
+
+      res.json({
+        leases,
+        payments,
+        summary: {
+          totalPaid,
+          totalPending,
+          totalOverdue,
+        },
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to load lease and payment records' });
+    }
+  }
+);
+
+router.post(
+  '/payments/:id/pay',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const paymentId = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(paymentId)) {
+        res.status(400).json({ message: 'Invalid payment identifier' });
+        return;
+      }
+
+      const method = typeof req.body?.method === 'string' ? req.body.method.trim().toLowerCase() : 'card';
+      if (!PAYMENT_METHODS.includes(method as (typeof PAYMENT_METHODS)[number])) {
+        res.status(400).json({ message: 'Payment method must be card, bank_transfer, ach, or cash' });
+        return;
+      }
+
+      const payment = await Payment.findById(paymentId);
+      if (!payment) {
+        res.status(404).json({ message: 'Payment record not found' });
+        return;
+      }
+
+      if (req.user!.role !== 'admin' && String(payment.tenant) !== req.user!.id) {
+        res.status(403).json({ message: 'Forbidden: cannot pay another tenant invoice' });
+        return;
+      }
+
+      if (payment.status !== 'pending' && payment.status !== 'overdue') {
+        res.status(400).json({ message: 'Only pending or overdue invoices can be paid' });
+        return;
+      }
+
+      payment.status = 'paid';
+      payment.paidDate = new Date();
+      payment.method = method as (typeof PAYMENT_METHODS)[number];
+      payment.transactionRef = `TXN-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      await payment.save();
+
+      res.json({
+        message: 'Rent payment recorded successfully',
+        payment,
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to process rent payment' });
+    }
+  }
+);
+
+router.post(
+  '/visits',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const body = (req.body ?? {}) as {
+        propertyId?: unknown;
+        visitDate?: unknown;
+        timeSlot?: unknown;
+        notes?: unknown;
+      };
+
+      const propertyId = typeof body.propertyId === 'string' ? body.propertyId.trim() : '';
+      if (!Types.ObjectId.isValid(propertyId)) {
+        res.status(400).json({ message: 'Please select a valid property' });
+        return;
+      }
+
+      const rawDate = typeof body.visitDate === 'string' ? body.visitDate.trim() : '';
+      const visitDate = new Date(rawDate);
+      if (!rawDate || Number.isNaN(visitDate.getTime())) {
+        res.status(400).json({ message: 'Please choose a valid visit date' });
+        return;
+      }
+
+      const todayStart = new Date();
+      todayStart.setUTCHours(0, 0, 0, 0);
+      if (visitDate.getTime() < todayStart.getTime()) {
+        res.status(400).json({ message: 'Visit date cannot be in the past' });
+        return;
+      }
+
+      const timeSlot = typeof body.timeSlot === 'string' ? body.timeSlot.trim() : '';
+      if (timeSlot.length < 3 || timeSlot.length > 50) {
+        res.status(400).json({ message: 'Please provide a valid time slot' });
+        return;
+      }
+
+      const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
+      if (notes.length > 500) {
+        res.status(400).json({ message: 'Notes must be 500 characters or fewer' });
+        return;
+      }
+
+      const property = await Property.findById(propertyId).lean();
+      if (!property) {
+        res.status(404).json({ message: 'Property not found' });
+        return;
+      }
+
+      const assignedCoordinator = property.agent ?? property.owner;
+      if (!assignedCoordinator) {
+        res.status(400).json({ message: 'Property has no assigned coordinator for visits' });
+        return;
+      }
+
+      const created = await Visit.create({
+        agent: assignedCoordinator,
+        property: propertyId,
+        tenantName: req.user!.name,
+        tenantEmail: req.user!.email.toLowerCase(),
+        visitDate,
+        timeSlot,
+        status: 'Pending',
+        ...(notes ? { notes } : {}),
+        history: [
+          {
+            status: 'Pending',
+            changedBy: new Types.ObjectId(req.user!.id),
+            changedAt: new Date(),
+            note: 'Requested by tenant',
+          },
+        ],
+      });
+
+      res.status(201).json({
+        message: 'Property visit requested',
+        visit: created,
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to schedule property visit' });
     }
   }
 );
