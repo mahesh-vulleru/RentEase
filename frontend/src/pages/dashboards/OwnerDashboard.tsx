@@ -1,14 +1,30 @@
-import { Building2, DollarSign, FileCheck, Wrench } from 'lucide-react';
+import { useState } from 'react';
+import { Building2, DollarSign, FileCheck, Plus, Wrench } from 'lucide-react';
+import { OwnerPropertyForm } from '../../components/owner/OwnerPropertyForm';
 import { StatCard } from '../../components/shared/StatCard';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 
 export function OwnerDashboard() {
+  const [showForm, setShowForm] = useState(false);
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Owner Dashboard</h1>
-        <p className="mt-1 text-sm text-slate-600">Monitor portfolio occupancy, rental revenue, and property health.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Owner Dashboard</h1>
+          <p className="mt-1 text-sm text-slate-600">Monitor portfolio occupancy, rental revenue, and property health.</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowForm((prev) => !prev)}
+          className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+        >
+          <Plus className="h-4 w-4" />
+          {showForm ? 'Close Form' : 'Add Property'}
+        </button>
       </div>
+
+      {showForm && <OwnerPropertyForm />}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard title="Total Properties" value="6" subtitle="5 occupied, 1 available" icon={<Building2 className="h-5 w-5" />} />

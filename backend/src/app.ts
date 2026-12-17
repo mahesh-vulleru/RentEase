@@ -1,3 +1,4 @@
+import path from 'node:path';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -10,6 +11,8 @@ import leaseRoutes from './routes/leaseRoutes.js';
 import paymentRoutes from './routes/paymentRoutes.js';
 import maintenanceRoutes from './routes/maintenanceRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
+import uploadRoutes from './routes/uploadRoutes.js';
+import agentRoutes from './routes/agentRoutes.js';
 
 const app = express();
 
@@ -22,12 +25,16 @@ app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'rentease-backend', timestamp: new Date().toISOString() });
 });
 
+app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
+
 app.use('/api/auth', authRoutes);
 app.use('/api/properties', propertyRoutes);
+app.use('/api/uploads', uploadRoutes);
 app.use('/api/leases', leaseRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/maintenance', maintenanceRoutes);
 app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/v1/agent', agentRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

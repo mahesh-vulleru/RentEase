@@ -8,6 +8,9 @@ import { PropertiesPage } from './pages/public/PropertiesPage';
 import { PropertyDetailPage } from './pages/public/PropertyDetailPage';
 import { LoginPage } from './pages/public/LoginPage';
 import { RegisterPage } from './pages/public/RegisterPage';
+import { ForgotPasswordPage } from './pages/public/ForgotPasswordPage';
+import { ResetPasswordPage } from './pages/public/ResetPasswordPage';
+import { UnauthorizedPage } from './pages/public/UnauthorizedPage';
 import { AboutPage } from './pages/public/AboutPage';
 import { TenantDashboard } from './pages/dashboards/TenantDashboard';
 import { OwnerDashboard } from './pages/dashboards/OwnerDashboard';
@@ -26,6 +29,9 @@ export default function App() {
             <Route path="/about" element={<AboutPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/unauthorized" element={<UnauthorizedPage />} />
           </Route>
 
           <Route element={<ProtectedRoute allowedRoles={['tenant', 'admin']} />}>

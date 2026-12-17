@@ -8,6 +8,9 @@ export interface User {
   phone?: string;
 }
 
+export type PropertyType = 'apartment' | 'house' | 'villa' | 'studio' | 'commercial';
+export type PropertyStatus = 'available' | 'rented' | 'maintenance' | 'pending_approval' | 'archived';
+
 export interface Property {
   _id: string;
   title: string;
@@ -19,15 +22,49 @@ export interface Property {
     zipCode: string;
     country: string;
   };
+  location?: {
+    lat?: number;
+    lng?: number;
+  };
+  monthlyRent?: number;
   price: number;
-  type: 'apartment' | 'house' | 'villa' | 'studio' | 'commercial';
+  securityDeposit?: number;
+  type: PropertyType;
   bedrooms: number;
   bathrooms: number;
-  areaSqFt: number;
-  status: 'available' | 'rented' | 'maintenance' | 'pending_approval';
+  areaSqFt?: number;
+  status: PropertyStatus;
   amenities: string[];
   images: string[];
+  availability?: {
+    isAvailable: boolean;
+    availableFrom?: string;
+  };
   featured?: boolean;
+}
+
+export interface CreatePropertyPayload {
+  title: string;
+  description: string;
+  type: PropertyType;
+  monthlyRent: number;
+  securityDeposit: number;
+  bedrooms: number;
+  bathrooms: number;
+  areaSqFt?: number;
+  address: {
+    street: string;
+    city: string;
+    state: string;
+    zipCode: string;
+    country: string;
+  };
+  location?: {
+    lat?: number;
+    lng?: number;
+  };
+  amenities: string[];
+  images?: string[];
 }
 
 export interface DashboardStats {
