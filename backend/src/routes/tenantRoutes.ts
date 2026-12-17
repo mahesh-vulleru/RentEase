@@ -7,6 +7,7 @@ import { Lease } from '../models/Lease.js';
 import { MaintenanceRequest } from '../models/MaintenanceRequest.js';
 import { Payment } from '../models/Payment.js';
 import { Property } from '../models/Property.js';
+import { PropertyReview } from '../models/PropertyReview.js';
 import { SavedProperty } from '../models/SavedProperty.js';
 import { TenantDocument } from '../models/TenantDocument.js';
 import { TenantMessage } from '../models/TenantMessage.js';
@@ -1468,6 +1469,118 @@ router.delete(
       res.json({ message: 'Recently viewed history cleared' });
     } catch {
       res.status(500).json({ message: 'Unable to clear recently viewed history' });
+    }
+  }
+);
+
+router.get('/properties/:propertyId/reviews', async (req, res: Response) => {
+  try {
+    const propertyId = String(req.params.propertyId ?? '').trim();
+    if (!Types.ObjectId.isValid(propertyId)) {
+      res.status(400).json({ message: 'Invalid property identifier' });
+      return;
+    }
+
+    const reviews = await PropertyReview.find({ property: propertyId })
+      .populate('tenant', 'name')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const total = reviews.length;
+    const averageRating =
+      total > 0
+        ? Math.round((reviews.reduce((sum, r) => sum + (r.rating || 0), 0) / total) * 10) / 10
+        : 0;
+
+    res.json({ reviews, averageRating, total });
+  } catch {
+    res.status(500).json({ message: 'Unable to load property reviews' });
+  }
+});
+
+router.post(
+  '/properties/:propertyId/reviews',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const propertyId = String(req.params.propertyId ?? '').trim();
+      if (!Types.ObjectId.isValid(propertyId)) {
+        res.status(400).json({ message: 'Invalid property identifier' });
+        return;
+      }
+
+      const rating = Number(req.body?.rating);
+      const comment = typeof req.body?.comment === 'string' ? req.body.comment.trim() : '';
+
+      if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+        res.status(400).json({ message: 'Rating must be a whole number from 1 to 5' });
+        return;
+      }
+      if (comment.length < 5 || comment.length > 600) {
+        res.status(400).json({ message: 'Review comment must be 5–600 characters' });
+        return;
+      }
+
+      const prop = await Property.findById(propertyId).select('_id').lean();
+      if (!prop) {
+        res.status(404).json({ message: 'Property not found' });
+        return;
+      }
+
+      const existing = await PropertyReview.findOne({
+        property: propertyId,
+        tenant: req.user!.id,
+      }).lean();
+      if (existing) {
+        res.status(409).json({ message: 'You have already reviewed this property' });
+        return;
+      }
+
+      const review = await PropertyReview.create({
+        property: propertyId,
+        tenant: req.user!.id,
+        rating,
+        comment,
+      });
+
+      res.status(201).json({ message: 'Review submitted', review });
+    } catch (error) {
+      if ((error as { code?: number }).code === 11000) {
+        res.status(409).json({ message: 'You have already reviewed this property' });
+        return;
+      }
+      res.status(500).json({ message: 'Unable to submit review' });
+    }
+  }
+);
+
+router.delete(
+  '/reviews/:id',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid review identifier' });
+        return;
+      }
+
+      const review = await PropertyReview.findById(id);
+      if (!review) {
+        res.status(404).json({ message: 'Review not found' });
+        return;
+      }
+      if (req.user!.role !== 'admin' && String(review.tenant) !== req.user!.id) {
+        res.status(403).json({ message: 'Forbidden: cannot delete another tenant review' });
+        return;
+      }
+
+      await PropertyReview.deleteOne({ _id: id });
+      res.json({ message: 'Review deleted', id });
+    } catch {
+      res.status(500).json({ message: 'Unable to delete review' });
     }
   }
 );
