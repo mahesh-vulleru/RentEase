@@ -160,7 +160,7 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
           <p className="mt-0.5 text-xs text-slate-500">Choose images to preview your property</p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {images.map((url, index) => (
             <div
               key={`${url}-${index}`}
