@@ -61,6 +61,21 @@ const dateFmt = new Intl.DateTimeFormat('en-US', {
   year: 'numeric',
 });
 
+const dateTimeFmt = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+
+function formatLastUpdated(value?: string): string | null {
+  if (!value) return null;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return dateTimeFmt.format(parsed);
+}
+
 export function AgentDashboard() {
   const { user } = useAuth();
   const [data, setData] = useState<AgentDashboardData | null>(null);
@@ -258,7 +273,10 @@ export function AgentDashboard() {
                   <p className="font-medium text-slate-900">{enquiry.propertyTitle}</p>
                   <p className="text-xs text-slate-500">
                     {enquiry.clientName}
-                    {enquiry.updatedAt ? ` • ${dateFmt.format(new Date(enquiry.updatedAt))}` : ''}
+                    {(() => {
+                      const lastUpdated = formatLastUpdated(enquiry.updatedAt);
+                      return lastUpdated ? ` • Last updated ${lastUpdated}` : '';
+                    })()}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
