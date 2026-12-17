@@ -1,5 +1,5 @@
 import { ChangeEvent, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, CheckCircle2, ImagePlus, Loader2, RotateCcw, Star, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, Image as ImageIcon, ImagePlus, Loader2, RotateCcw, Star, Trash2 } from 'lucide-react';
 import { uploadPropertyImages } from '../../services/api';
 import {
   moveImageItem,
@@ -153,7 +153,13 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
         </div>
       )}
 
-      {images.length > 0 && (
+      {images.length === 0 ? (
+        <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center">
+          <ImageIcon className="h-6 w-6 text-slate-400" />
+          <p className="mt-2 text-xs font-medium text-slate-700">No property images selected</p>
+          <p className="mt-0.5 text-xs text-slate-500">Choose images to preview your property</p>
+        </div>
+      ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {images.map((url, index) => (
             <div
