@@ -814,6 +814,54 @@ router.post(
   }
 );
 
+router.post(
+  '/maintenance/:id/comments',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid maintenance request identifier' });
+        return;
+      }
+
+      const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+      if (message.length < 2 || message.length > 500) {
+        res.status(400).json({ message: 'Comment must be 2–500 characters' });
+        return;
+      }
+
+      const request = await MaintenanceRequest.findById(id);
+      if (!request) {
+        res.status(404).json({ message: 'Maintenance request not found' });
+        return;
+      }
+
+      if (req.user!.role !== 'admin' && String(request.tenant) !== req.user!.id) {
+        res.status(403).json({ message: 'Forbidden: cannot comment on another tenant request' });
+        return;
+      }
+
+      request.comments = [
+        ...(request.comments ?? []),
+        {
+          author: new Types.ObjectId(req.user!.id),
+          authorName: req.user!.name,
+          role: req.user!.role,
+          message,
+          createdAt: new Date(),
+        },
+      ];
+      await request.save();
+
+      res.status(201).json({ message: 'Comment posted', maintenanceRequest: request });
+    } catch {
+      res.status(500).json({ message: 'Unable to post maintenance comment' });
+    }
+  }
+);
+
 router.get(
   '/visits',
   protect,
