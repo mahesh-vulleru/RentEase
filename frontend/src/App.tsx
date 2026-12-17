@@ -29,6 +29,7 @@ import { AdminDashboard } from './pages/dashboards/AdminDashboard';
 import { AdminUsers } from './pages/dashboards/AdminUsers';
 import { AdminBookings } from './pages/dashboards/AdminBookings';
 import { PropertyVerification } from './pages/dashboards/PropertyVerification';
+import { OwnerVerification } from './pages/dashboards/OwnerVerification';
 import { ProfilePage } from './pages/dashboards/ProfilePage';
 import { PlaceholderPage } from './pages/dashboards/PlaceholderPage';
 
@@ -103,6 +104,7 @@ export default function App() {
               <Route path="/dashboard/admin/users" element={<AdminUsers />} />
               <Route path="/dashboard/admin/bookings" element={<AdminBookings />} />
               <Route path="/dashboard/admin/properties" element={<PropertyVerification />} />
+              <Route path="/dashboard/admin/owner-verifications" element={<OwnerVerification />} />
               <Route path="/dashboard/admin/enquiries" element={<PlaceholderPage title="Enquiries" />} />
               <Route path="/dashboard/admin/agreements" element={<PlaceholderPage title="Rental Agreements" />} />
               <Route path="/dashboard/admin/payments" element={<PlaceholderPage title="Payments" />} />
