@@ -1852,4 +1852,102 @@ router.delete(
   }
 );
 
+router.get(
+  '/local-services',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const [activeLease, userDoc] = await Promise.all([
+        Lease.findOne({ tenant: req.user!.id, status: 'active' })
+          .populate('property', 'title address')
+          .lean(),
+        User.findById(req.user!.id).select('localContacts').lean(),
+      ]);
+
+      const prop = activeLease?.property as
+        | { title?: string; address?: { city?: string; state?: string } }
+        | undefined;
+      const city = prop?.address?.city ?? 'Your Area';
+
+      const utilities = [
+        { label: `${city} Electric Power`, category: 'Electricity', phone: '1-800-555-0140' },
+        { label: `${city} Water & Sewer`, category: 'Water', phone: '1-800-555-0155' },
+        { label: 'Natural Gas & Heating', category: 'Gas', phone: '1-800-555-0172' },
+        { label: 'Municipal Trash & Recycling', category: 'Sanitation', phone: '311' },
+        { label: '24/7 Emergency Dispatch', category: 'Emergency', phone: '911' },
+      ];
+
+      res.json({
+        city,
+        utilities,
+        customContacts: userDoc?.localContacts ?? [],
+      });
+    } catch {
+      res.status(500).json({ message: 'Unable to load local utility contacts' });
+    }
+  }
+);
+
+router.post(
+  '/local-services',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const label = typeof req.body?.label === 'string' ? req.body.label.trim() : '';
+      const category = typeof req.body?.category === 'string' ? req.body.category.trim() : 'Utility';
+      const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+
+      if (label.length < 2 || label.length > 80) {
+        res.status(400).json({ message: 'Contact label must be 2–80 characters' });
+        return;
+      }
+      if (!/^[+\d\s()-]{3,25}$/.test(phone)) {
+        res.status(400).json({ message: 'Please enter a valid phone number' });
+        return;
+      }
+
+      const contact = {
+        _id: new Types.ObjectId(),
+        label,
+        category: category.slice(0, 40) || 'Utility',
+        phone,
+      };
+
+      await User.updateOne(
+        { _id: req.user!.id },
+        { $push: { localContacts: { $each: [contact], $slice: 15 } } }
+      );
+
+      res.status(201).json({ message: 'Local contact saved', contact });
+    } catch {
+      res.status(500).json({ message: 'Unable to save local contact' });
+    }
+  }
+);
+
+router.delete(
+  '/local-services/:contactId',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const contactId = String(req.params.contactId ?? '').trim();
+      if (!Types.ObjectId.isValid(contactId)) {
+        res.status(400).json({ message: 'Invalid contact identifier' });
+        return;
+      }
+
+      await User.updateOne(
+        { _id: req.user!.id },
+        { $pull: { localContacts: { _id: new Types.ObjectId(contactId) } } }
+      );
+      res.json({ message: 'Local contact removed', contactId });
+    } catch {
+      res.status(500).json({ message: 'Unable to remove local contact' });
+    }
+  }
+);
+
 export default router;
