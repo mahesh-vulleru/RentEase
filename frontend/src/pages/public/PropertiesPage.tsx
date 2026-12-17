@@ -4,6 +4,8 @@ import { Property } from '../../types';
 import { apiFetch } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { PropertyCard } from '../../components/shared/PropertyCard';
+import { PropertyComparisonDrawer } from '../../components/shared/PropertyComparisonDrawer';
+import { toggleCompareProperty } from '../../utils/propertyComparison';
 import {
   buildPropertySearchQuery,
   DEFAULT_PROPERTY_FILTERS,
@@ -48,6 +50,7 @@ export function PropertiesPage() {
   const [properties, setProperties] = useState<Property[]>(sampleProperties);
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
   const [filters, setFilters] = useState<PropertySearchFilters>(DEFAULT_PROPERTY_FILTERS);
+  const [compared, setCompared] = useState<Property[]>([]);
   const [loading, setLoading] = useState(false);
   const [saveError, setSaveError] = useState('');
 
@@ -234,10 +237,26 @@ export function PropertiesPage() {
               property={property}
               isSaved={savedIds.has(property._id)}
               onToggleSave={canSave ? (id) => void handleToggleSave(id) : undefined}
+              isCompared={compared.some((c) => c._id === property._id)}
+              onToggleCompare={(prop) => {
+                const { next, limitReached } = toggleCompareProperty(compared, prop);
+                if (limitReached) {
+                  setSaveError('You can compare up to 3 properties at a time.');
+                  return;
+                }
+                setSaveError('');
+                setCompared(next);
+              }}
             />
           ))}
         </div>
       )}
+
+      <PropertyComparisonDrawer
+        selected={compared}
+        onRemove={(id) => setCompared((prev) => prev.filter((p) => p._id !== id))}
+        onClear={() => setCompared([])}
+      />
     </div>
   );
 }
