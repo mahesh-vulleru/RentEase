@@ -12,6 +12,7 @@ interface AuthContextValue {
     email: string;
     password: string;
     role: UserRole;
+    phone?: string;
   }) => Promise<void>;
   logout: () => void;
   demoLoginAs: (role: UserRole) => void;
@@ -60,6 +61,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     email: string;
     password: string;
     role: UserRole;
+    phone?: string;
   }) => {
     const res = await apiFetch<{ token: string; user: User }>('/auth/register', {
       method: 'POST',
