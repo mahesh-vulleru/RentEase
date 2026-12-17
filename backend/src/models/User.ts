@@ -3,6 +3,8 @@ import bcrypt from 'bcryptjs';
 
 export type UserRole = 'tenant' | 'owner' | 'agent' | 'admin';
 
+export const USER_ROLES: readonly UserRole[] = ['tenant', 'owner', 'agent', 'admin'] as const;
+
 export interface IUser extends Document {
   name: string;
   email: string;
@@ -11,37 +13,60 @@ export interface IUser extends Document {
   phone?: string;
   avatar?: string;
   isActive: boolean;
+  tokenVersion: number;
+  passwordChangedAt?: Date;
+  lastLoginAt?: Date;
+  resetPasswordTokenHash?: string;
+  resetPasswordExpiresAt?: Date;
   createdAt: Date;
   updatedAt: Date;
   comparePassword(candidatePassword: string): Promise<boolean>;
+  changedPasswordAfter(jwtIssuedAtSeconds?: number): boolean;
 }
 
 const userSchema = new Schema<IUser>(
   {
-    name: { type: String, required: true, trim: true },
+    name: { type: String, required: true, trim: true, minlength: 2, maxlength: 100 },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-    password: { type: String, required: true, minlength: 6, select: false },
+    password: { type: String, required: true, minlength: 8, select: false },
     role: {
       type: String,
-      enum: ['tenant', 'owner', 'agent', 'admin'],
+      enum: USER_ROLES,
       default: 'tenant',
     },
     phone: { type: String, trim: true },
     avatar: { type: String },
     isActive: { type: Boolean, default: true },
+    tokenVersion: { type: Number, default: 0 },
+    passwordChangedAt: { type: Date },
+    lastLoginAt: { type: Date },
+    resetPasswordTokenHash: { type: String, select: false },
+    resetPasswordExpiresAt: { type: Date, select: false },
   },
   { timestamps: true }
 );
+
+userSchema.index({ role: 1, isActive: 1 });
 
 userSchema.pre('save', async function (next) {
   if (!this.isModified('password')) return next();
   const salt = await bcrypt.genSalt(10);
   this.password = await bcrypt.hash(this.password, salt);
+  if (!this.isNew) {
+    // Subtract 1s so tokens issued immediately after a password reset are not rejected
+    this.passwordChangedAt = new Date(Date.now() - 1000);
+  }
   next();
 });
 
 userSchema.methods.comparePassword = async function (candidatePassword: string): Promise<boolean> {
   return bcrypt.compare(candidatePassword, this.password);
+};
+
+userSchema.methods.changedPasswordAfter = function (jwtIssuedAtSeconds?: number): boolean {
+  if (!this.passwordChangedAt || !jwtIssuedAtSeconds) return false;
+  const changedTimestamp = Math.floor(this.passwordChangedAt.getTime() / 1000);
+  return changedTimestamp > jwtIssuedAtSeconds;
 };
 
 export const User = mongoose.model<IUser>('User', userSchema);
