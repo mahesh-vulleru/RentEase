@@ -7,6 +7,7 @@ import { env } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import authRoutes from './routes/authRoutes.js';
 import userRoutes from './routes/userRoutes.js';
+import adminUserRoutes from './routes/adminUserRoutes.js';
 import propertyRoutes from './routes/propertyRoutes.js';
 import leaseRoutes from './routes/leaseRoutes.js';
 import paymentRoutes from './routes/paymentRoutes.js';
@@ -31,6 +32,7 @@ app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
 
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
+app.use('/api/admin/users', adminUserRoutes);
 app.use('/api/properties', propertyRoutes);
 app.use('/api/uploads', uploadRoutes);
 app.use('/api/leases', leaseRoutes);

@@ -52,7 +52,7 @@ const roleNavItems: Record<UserRole, { label: string; to: string; icon: React.Co
   ],
   admin: [
     { label: 'Platform Overview', to: '/dashboard/admin', icon: ShieldCheck },
-    { label: 'Users', to: '/dashboard/admin', icon: Users },
+    { label: 'Users', to: '/dashboard/admin/users', icon: Users },
     { label: 'Properties', to: '/properties', icon: Building2 },
     { label: 'Leases & Billing', to: '/dashboard/admin', icon: FileText },
     { label: 'Profile', to: '/dashboard/profile', icon: UserCircle },
@@ -86,6 +86,7 @@ export function Sidebar() {
             <NavLink
               key={item.label}
               to={item.to}
+              end={item.to === '/dashboard/admin'}
               className={({ isActive }) =>
                 `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
                   isActive
