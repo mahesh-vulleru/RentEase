@@ -16,6 +16,11 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   });
 
   if (!response.ok) {
+    if (response.status === 401) {
+      localStorage.removeItem('rentease_token');
+      localStorage.removeItem('rentease_user');
+      window.dispatchEvent(new Event('rentease:unauthorized'));
+    }
     const error = await response.json().catch(() => ({ message: 'Request failed' }));
     throw new Error(error.message || `HTTP ${response.status}`);
   }

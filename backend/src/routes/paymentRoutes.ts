@@ -1,10 +1,11 @@
-import { Router, Response } from 'express';
+import { NextFunction, Router, Response } from 'express';
 import { AuthRequest, protect } from '../middleware/auth.js';
 import { Payment } from '../models/Payment.js';
+import { isPositiveNumber, isValidObjectId } from '../utils/validation.js';
 
 const router = Router();
 
-router.get('/', protect, async (req: AuthRequest, res: Response) => {
+router.get('/', protect, async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const filter: Record<string, unknown> = {};
     if (req.user?.role === 'tenant') filter.tenant = req.user.id;
@@ -17,19 +18,43 @@ router.get('/', protect, async (req: AuthRequest, res: Response) => {
 
     res.json({ payments });
   } catch (error) {
-    res.status(500).json({ message: (error as Error).message });
+    next(error);
   }
 });
 
-router.post('/', protect, async (req: AuthRequest, res: Response) => {
+router.post('/', protect, async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
+    const { lease, owner, tenant, amount, dueDate, method, reference } = req.body ?? {};
+
+    if (!isValidObjectId(lease) || !isValidObjectId(owner)) {
+      res.status(400).json({ message: 'Valid lease and owner IDs are required' });
+      return;
+    }
+
+    if (!isPositiveNumber(Number(amount))) {
+      res.status(400).json({ message: 'amount must be a positive number' });
+      return;
+    }
+
+    const parsedDueDate = new Date(dueDate);
+    if (Number.isNaN(parsedDueDate.getTime())) {
+      res.status(400).json({ message: 'Valid dueDate is required' });
+      return;
+    }
+
+    const tenantId = tenant && isValidObjectId(tenant) ? tenant : req.user?.id;
     const payment = await Payment.create({
-      ...req.body,
-      tenant: req.body.tenant || req.user?.id,
+      lease,
+      owner,
+      tenant: tenantId,
+      amount: Number(amount),
+      dueDate: parsedDueDate,
+      ...(typeof method === 'string' ? { method: method.trim() } : {}),
+      ...(typeof reference === 'string' ? { reference: reference.trim() } : {}),
     });
     res.status(201).json({ payment });
   } catch (error) {
-    res.status(400).json({ message: (error as Error).message });
+    next(error);
   }
 });
 

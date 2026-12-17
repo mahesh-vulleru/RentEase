@@ -1,10 +1,11 @@
-import { Router, Response } from 'express';
+import { NextFunction, Router, Response } from 'express';
 import { authorize, AuthRequest, protect } from '../middleware/auth.js';
 import { Lease } from '../models/Lease.js';
+import { isPositiveNumber, isValidObjectId } from '../utils/validation.js';
 
 const router = Router();
 
-router.get('/', protect, async (req: AuthRequest, res: Response) => {
+router.get('/', protect, async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const filter: Record<string, unknown> = {};
     if (req.user?.role === 'tenant') filter.tenant = req.user.id;
@@ -19,19 +20,46 @@ router.get('/', protect, async (req: AuthRequest, res: Response) => {
 
     res.json({ leases });
   } catch (error) {
-    res.status(500).json({ message: (error as Error).message });
+    next(error);
   }
 });
 
-router.post('/', protect, authorize('owner', 'agent', 'admin'), async (req: AuthRequest, res: Response) => {
+router.post('/', protect, authorize('owner', 'agent', 'admin'), async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
+    const { property, tenant, owner, agent, startDate, endDate, monthlyRent, securityDeposit, terms } = req.body ?? {};
+
+    if (!isValidObjectId(property) || !isValidObjectId(tenant)) {
+      res.status(400).json({ message: 'Valid property and tenant IDs are required' });
+      return;
+    }
+
+    const parsedStart = new Date(startDate);
+    const parsedEnd = new Date(endDate);
+    if (Number.isNaN(parsedStart.getTime()) || Number.isNaN(parsedEnd.getTime()) || parsedEnd <= parsedStart) {
+      res.status(400).json({ message: 'Valid startDate and endDate (after startDate) are required' });
+      return;
+    }
+
+    if (!isPositiveNumber(Number(monthlyRent))) {
+      res.status(400).json({ message: 'monthlyRent must be a positive number' });
+      return;
+    }
+
+    const ownerId = owner && isValidObjectId(owner) ? owner : req.user?.id;
     const lease = await Lease.create({
-      ...req.body,
-      owner: req.body.owner || req.user?.id,
+      property,
+      tenant,
+      owner: ownerId,
+      ...(agent && isValidObjectId(agent) ? { agent } : {}),
+      startDate: parsedStart,
+      endDate: parsedEnd,
+      monthlyRent: Number(monthlyRent),
+      ...(securityDeposit !== undefined ? { securityDeposit: Number(securityDeposit) } : {}),
+      ...(typeof terms === 'string' ? { terms: terms.trim() } : {}),
     });
     res.status(201).json({ lease });
   } catch (error) {
-    res.status(400).json({ message: (error as Error).message });
+    next(error);
   }
 });
 
