@@ -63,6 +63,7 @@ export function AgentDashboard() {
   const [data, setData] = useState<AgentDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [enquirySearch, setEnquirySearch] = useState('');
 
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
@@ -124,6 +125,12 @@ export function AgentDashboard() {
     completedEnquiryCount: 0,
   };
   const agentName = data?.agent?.name || user?.name || 'Agent';
+  const normalizedSearch = enquirySearch.trim().toLowerCase();
+  const filteredEnquiries = (data?.recentClientInteractions ?? [])
+    .filter((enquiry) =>
+      normalizedSearch ? enquiry.clientName.toLowerCase().includes(normalizedSearch) : true
+    )
+    .slice(0, 3);
 
   return (
     <div className="space-y-6">
@@ -179,10 +186,24 @@ export function AgentDashboard() {
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 className="text-base font-semibold text-slate-900">Recent Enquiries</h2>
-        {data?.recentClientInteractions?.length ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-semibold text-slate-900">Recent Enquiries</h2>
+          {Boolean(data?.recentClientInteractions?.length) && (
+            <input
+              type="search"
+              value={enquirySearch}
+              onChange={(e) => setEnquirySearch(e.target.value)}
+              placeholder="Search by customer name..."
+              aria-label="Search enquiries by customer name"
+              className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 sm:w-64"
+            />
+          )}
+        </div>
+        {!data?.recentClientInteractions?.length ? (
+          <p className="mt-4 text-sm text-slate-500">No recent enquiries assigned yet.</p>
+        ) : filteredEnquiries.length > 0 ? (
           <div className="mt-4 divide-y divide-slate-100 text-sm">
-            {data.recentClientInteractions.slice(0, 3).map((enquiry) => (
+            {filteredEnquiries.map((enquiry) => (
               <div key={enquiry.id} className="flex items-center justify-between py-3">
                 <div>
                   <p className="font-medium text-slate-900">{enquiry.propertyTitle}</p>
@@ -196,7 +217,7 @@ export function AgentDashboard() {
             ))}
           </div>
         ) : (
-          <p className="mt-4 text-sm text-slate-500">No recent enquiries assigned yet.</p>
+          <p className="mt-4 text-sm text-slate-500">No matching enquiries</p>
         )}
       </div>
 
