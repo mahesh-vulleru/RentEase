@@ -1,5 +1,5 @@
 import { ChangeEvent, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, ImagePlus, Loader2, Star, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, ImagePlus, Loader2, Star, Trash2 } from 'lucide-react';
 import { uploadPropertyImages } from '../../services/api';
 import {
   moveImageItem,
@@ -15,6 +15,8 @@ interface PropertyImageUploadProps {
 export function PropertyImageUpload({ images, onChange }: PropertyImageUploadProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadSuccess, setUploadSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -36,13 +38,20 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
     }
 
     setIsUploading(true);
+    setUploadProgress(null);
+    setUploadSuccess(false);
     try {
-      const result = await uploadPropertyImages(valid as File[]);
+      const result = await uploadPropertyImages(valid as File[], (percent) => {
+        setUploadProgress(percent);
+      });
       onChange([...images, ...result.images]);
+      setUploadSuccess(true);
     } catch (err) {
+      setUploadSuccess(false);
       setError(err instanceof Error ? err.message : 'Failed to upload images');
     } finally {
       setIsUploading(false);
+      setUploadProgress(null);
       e.target.value = '';
     }
   };
@@ -85,6 +94,28 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
           className="hidden"
         />
       </div>
+
+      {isUploading && (
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-xs text-slate-600">
+            <span>Uploading images...</span>
+            {uploadProgress !== null && <span>{uploadProgress}%</span>}
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+            <div
+              className="h-full bg-indigo-600 transition-all duration-150"
+              style={{ width: `${uploadProgress ?? 0}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {uploadSuccess && !isUploading && !error && (
+        <p role="status" className="flex items-center gap-1.5 text-xs text-emerald-600">
+          <CheckCircle2 className="h-3.5 w-3.5" />
+          Upload complete
+        </p>
+      )}
 
       {error && (
         <p role="alert" className="text-xs text-red-600">
