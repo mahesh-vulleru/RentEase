@@ -7,6 +7,7 @@ import { MaintenanceRequest } from '../models/MaintenanceRequest.js';
 import { Lead, LeadStatus } from '../models/Lead.js';
 import { Visit, VisitStatus } from '../models/Visit.js';
 import { Agreement, AGREEMENT_TRANSITIONS, AgreementStatus } from '../models/Agreement.js';
+import { Payment } from '../models/Payment.js';
 
 const VALID_LEAD_STATUSES: LeadStatus[] = ['New', 'Contacted', 'Interested', 'Converted', 'Lost'];
 const VALID_VISIT_STATUSES: VisitStatus[] = ['Pending', 'Confirmed', 'Cancelled', 'Completed'];
@@ -624,6 +625,141 @@ router.patch('/agreements/:id', protect, authorize('agent'), async (req: AuthReq
     res.json({ agreement: existing });
   } catch (error) {
     res.status(400).json({ message: (error as Error).message });
+  }
+});
+
+router.get('/payments', protect, authorize('agent'), async (req: AuthRequest, res: Response) => {
+  try {
+    const agentId = req.user!.id;
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+    const status = typeof req.query.status === 'string' ? req.query.status.trim().toLowerCase() : '';
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+
+    const assignedProps = await Property.find({ agent: agentId }).select('_id').lean();
+    const propIds = assignedProps.map((p) => p._id);
+    const authorizedLeases = await Lease.find({
+      $or: [{ agent: agentId }, { property: { $in: propIds } }],
+    })
+      .select('_id')
+      .lean();
+    const leaseIds = authorizedLeases.map((l) => l._id);
+
+    const filter: Record<string, unknown> = { lease: { $in: leaseIds } };
+    if (status && ['paid', 'pending', 'overdue', 'failed', 'refunded'].includes(status)) {
+      filter.status = status;
+    }
+    if (search) {
+      const regex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      filter.$or = [{ transactionRef: regex }, { method: regex }];
+    }
+
+    const [payments, total] = await Promise.all([
+      Payment.find(filter)
+        .populate({
+          path: 'lease',
+          select: 'monthlyRent startDate endDate property',
+          populate: { path: 'property', select: 'title address.city' },
+        })
+        .populate('tenant', 'name email')
+        .sort({ dueDate: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      Payment.countDocuments(filter),
+    ]);
+
+    res.json({
+      payments,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ message: (error as Error).message });
+  }
+});
+
+router.get('/payments/:id', protect, authorize('agent'), async (req: AuthRequest, res: Response) => {
+  try {
+    const agentId = req.user!.id;
+    const assignedProps = await Property.find({ agent: agentId }).select('_id').lean();
+    const propIds = assignedProps.map((p) => p._id);
+    const authorizedLeases = await Lease.find({
+      $or: [{ agent: agentId }, { property: { $in: propIds } }],
+    })
+      .select('_id')
+      .lean();
+    const leaseIds = authorizedLeases.map((l) => String(l._id));
+
+    const payment = await Payment.findOne({ _id: req.params.id, lease: { $in: leaseIds } })
+      .populate({
+        path: 'lease',
+        select: 'monthlyRent startDate endDate property',
+        populate: { path: 'property', select: 'title address' },
+      })
+      .populate('tenant', 'name email')
+      .lean();
+
+    if (!payment) {
+      res.status(404).json({ message: 'Payment record not found' });
+      return;
+    }
+
+    res.json({ payment });
+  } catch (error) {
+    res.status(500).json({ message: (error as Error).message });
+  }
+});
+
+router.get('/payments/:id/receipt', protect, authorize('agent'), async (req: AuthRequest, res: Response) => {
+  try {
+    const agentId = req.user!.id;
+    const assignedProps = await Property.find({ agent: agentId }).select('_id').lean();
+    const propIds = assignedProps.map((p) => p._id);
+    const authorizedLeases = await Lease.find({
+      $or: [{ agent: agentId }, { property: { $in: propIds } }],
+    })
+      .select('_id')
+      .lean();
+    const leaseIds = authorizedLeases.map((l) => String(l._id));
+
+    const payment = await Payment.findOne({ _id: req.params.id, lease: { $in: leaseIds } })
+      .populate({
+        path: 'lease',
+        select: 'monthlyRent startDate endDate property',
+        populate: { path: 'property', select: 'title address' },
+      })
+      .populate('tenant', 'name email')
+      .lean();
+
+    if (!payment) {
+      res.status(404).json({ message: 'Payment record not found' });
+      return;
+    }
+
+    if (payment.status !== 'paid') {
+      res.status(400).json({ message: 'Receipt is only available for paid payments' });
+      return;
+    }
+
+    res.json({
+      receipt: {
+        receiptNumber: `RCP-${String(payment._id).slice(-8).toUpperCase()}`,
+        paymentId: payment._id,
+        transactionRef: payment.transactionRef || null,
+        amount: payment.amount,
+        paidDate: payment.paidDate || payment.updatedAt,
+        method: payment.method || 'N/A',
+        tenant: payment.tenant,
+        lease: payment.lease,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ message: (error as Error).message });
   }
 });
 
