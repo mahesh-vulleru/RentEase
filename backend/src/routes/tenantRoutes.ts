@@ -862,6 +862,68 @@ router.patch(
   }
 );
 
+router.post(
+  '/visits/:id/feedback',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid visit identifier' });
+        return;
+      }
+
+      const rating = Number(req.body?.rating);
+      const comment = typeof req.body?.comment === 'string' ? req.body.comment.trim() : '';
+
+      if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+        res.status(400).json({ message: 'Rating must be a whole number from 1 to 5' });
+        return;
+      }
+      if (comment.length > 400) {
+        res.status(400).json({ message: 'Feedback comment must be 400 characters or fewer' });
+        return;
+      }
+
+      const visit = await Visit.findById(id);
+      if (!visit) {
+        res.status(404).json({ message: 'Visit not found' });
+        return;
+      }
+
+      if (
+        req.user!.role !== 'admin' &&
+        visit.tenantEmail.toLowerCase() !== req.user!.email.toLowerCase()
+      ) {
+        res.status(403).json({ message: 'Forbidden: cannot rate another tenant visit' });
+        return;
+      }
+
+      if (visit.status !== 'Completed') {
+        res.status(400).json({ message: 'Feedback can only be submitted for completed visits' });
+        return;
+      }
+
+      if (visit.feedback?.rating) {
+        res.status(409).json({ message: 'Feedback has already been submitted for this visit' });
+        return;
+      }
+
+      visit.feedback = {
+        rating,
+        ...(comment ? { comment } : {}),
+        submittedAt: new Date(),
+      };
+      await visit.save();
+
+      res.json({ message: 'Visit feedback submitted', visit });
+    } catch {
+      res.status(500).json({ message: 'Unable to submit visit feedback' });
+    }
+  }
+);
+
 router.get(
   '/activity',
   protect,

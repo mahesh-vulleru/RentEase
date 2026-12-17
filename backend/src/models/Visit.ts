@@ -21,6 +21,11 @@ export interface IVisit extends Document {
   status: VisitStatus;
   notes?: string;
   history: IVisitHistoryEntry[];
+  feedback?: {
+    rating: number;
+    comment?: string;
+    submittedAt: Date;
+  };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -49,6 +54,11 @@ const visitSchema = new Schema<IVisit>(
         note: { type: String },
       },
     ],
+    feedback: {
+      rating: { type: Number, min: 1, max: 5 },
+      comment: { type: String, trim: true, maxlength: 400 },
+      submittedAt: { type: Date },
+    },
   },
   { timestamps: true }
 );
