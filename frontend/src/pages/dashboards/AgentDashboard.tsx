@@ -42,6 +42,7 @@ interface AgentDashboardData {
     clientEmail: string;
     propertyTitle: string;
     status: string;
+    createdAt?: string;
     updatedAt: string;
   }>;
 }
@@ -126,9 +127,19 @@ export function AgentDashboard() {
   };
   const agentName = data?.agent?.name || user?.name || 'Agent';
   const normalizedSearch = enquirySearch.trim().toLowerCase();
+  const getTimestamp = (value?: string) => {
+    if (!value) return 0;
+    const ms = Date.parse(value);
+    return Number.isNaN(ms) ? 0 : ms;
+  };
+
   const filteredEnquiries = (data?.recentClientInteractions ?? [])
     .filter((enquiry) =>
       normalizedSearch ? enquiry.clientName.toLowerCase().includes(normalizedSearch) : true
+    )
+    .sort(
+      (a, b) =>
+        getTimestamp(b.createdAt || b.updatedAt) - getTimestamp(a.createdAt || a.updatedAt)
     )
     .slice(0, 3);
 
