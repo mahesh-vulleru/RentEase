@@ -25,6 +25,7 @@ import { AgentVisitsPage } from './pages/dashboards/AgentVisitsPage';
 import { AgentAgreementsPage } from './pages/dashboards/AgentAgreementsPage';
 import { AdminDashboard } from './pages/dashboards/AdminDashboard';
 import { AdminUsers } from './pages/dashboards/AdminUsers';
+import { AdminBookings } from './pages/dashboards/AdminBookings';
 import { ProfilePage } from './pages/dashboards/ProfilePage';
 
 export default function App() {
@@ -74,6 +75,7 @@ export default function App() {
             <Route element={<DashboardLayout />}>
               <Route path="/dashboard/admin" element={<AdminDashboard />} />
               <Route path="/dashboard/admin/users" element={<AdminUsers />} />
+              <Route path="/dashboard/admin/bookings" element={<AdminBookings />} />
             </Route>
           </Route>
 
