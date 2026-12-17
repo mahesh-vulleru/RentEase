@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, Building2, CalendarCheck, Inbox, RefreshCw, Users } from 'lucide-react';
+import { AlertCircle, Building2, CalendarCheck, CheckCircle2, Inbox, RefreshCw, Users } from 'lucide-react';
 import { StatCard } from '../../components/shared/StatCard';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
@@ -12,6 +12,7 @@ interface AgentDashboardData {
     activeLeadCount: number;
     upcomingVisitCount: number;
     pendingEnquiryCount: number;
+    completedEnquiryCount?: number;
   };
   assignedProperties: Array<{
     _id: string;
@@ -62,6 +63,7 @@ export function AgentDashboard() {
   const [data, setData] = useState<AgentDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [enquirySearch, setEnquirySearch] = useState('');
 
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
@@ -120,16 +122,34 @@ export function AgentDashboard() {
     activeLeadCount: 0,
     upcomingVisitCount: 0,
     pendingEnquiryCount: 0,
+    completedEnquiryCount: 0,
   };
   const agentName = data?.agent?.name || user?.name || 'Agent';
+  const normalizedSearch = enquirySearch.trim().toLowerCase();
+  const filteredEnquiries = (data?.recentClientInteractions ?? [])
+    .filter((enquiry) =>
+      normalizedSearch ? enquiry.clientName.toLowerCase().includes(normalizedSearch) : true
+    )
+    .slice(0, 3);
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Welcome back, {agentName}</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Here is your leasing overview, assigned properties, and upcoming client schedule.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Welcome back, {agentName}</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Manage your assigned properties, upcoming visits, and client enquiries.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={fetchDashboard}
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+        >
+          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          {loading ? 'Refreshing...' : 'Refresh'}
+        </button>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -157,6 +177,48 @@ export function AgentDashboard() {
           subtitle="Awaiting response"
           icon={<Inbox className="h-5 w-5" />}
         />
+        <StatCard
+          title="Completed Enquiries"
+          value={summary.completedEnquiryCount ?? 0}
+          subtitle="Approved & closed"
+          icon={<CheckCircle2 className="h-5 w-5" />}
+        />
+      </div>
+
+      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-semibold text-slate-900">Recent Enquiries</h2>
+          {Boolean(data?.recentClientInteractions?.length) && (
+            <input
+              type="search"
+              value={enquirySearch}
+              onChange={(e) => setEnquirySearch(e.target.value)}
+              placeholder="Search by customer name..."
+              aria-label="Search enquiries by customer name"
+              className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 sm:w-64"
+            />
+          )}
+        </div>
+        {!data?.recentClientInteractions?.length ? (
+          <p className="mt-4 text-sm text-slate-500">No recent enquiries assigned yet.</p>
+        ) : filteredEnquiries.length > 0 ? (
+          <div className="mt-4 divide-y divide-slate-100 text-sm">
+            {filteredEnquiries.map((enquiry) => (
+              <div key={enquiry.id} className="flex items-center justify-between py-3">
+                <div>
+                  <p className="font-medium text-slate-900">{enquiry.propertyTitle}</p>
+                  <p className="text-xs text-slate-500">
+                    {enquiry.clientName}
+                    {enquiry.updatedAt ? ` • ${dateFmt.format(new Date(enquiry.updatedAt))}` : ''}
+                  </p>
+                </div>
+                <StatusBadge status={enquiry.status} />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-4 text-sm text-slate-500">No matching enquiries</p>
+        )}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">

@@ -29,7 +29,7 @@ router.get('/dashboard', protect, authorize('agent'), async (req: AuthRequest, r
     const assignedPropertyIds = assignedProperties.map((p) => p._id);
     const assignedPropertyCount = await Property.countDocuments({ agent: agentId });
 
-    const [activeLeadCount, pendingEnquiryCount, recentApplications, recentLeases, openMaintenance] =
+    const [activeLeadCount, pendingEnquiryCount, completedEnquiryCount, recentApplications, recentLeases, openMaintenance] =
       await Promise.all([
         Application.countDocuments({
           property: { $in: assignedPropertyIds },
@@ -38,6 +38,10 @@ router.get('/dashboard', protect, authorize('agent'), async (req: AuthRequest, r
         Application.countDocuments({
           property: { $in: assignedPropertyIds },
           status: 'submitted',
+        }),
+        Application.countDocuments({
+          property: { $in: assignedPropertyIds },
+          status: { $in: ['approved', 'rejected'] },
         }),
         Application.find({ property: { $in: assignedPropertyIds } })
           .populate('applicant', 'name email')
@@ -108,6 +112,7 @@ router.get('/dashboard', protect, authorize('agent'), async (req: AuthRequest, r
         activeLeadCount,
         upcomingVisitCount: upcomingVisits.length,
         pendingEnquiryCount,
+        completedEnquiryCount,
       },
       assignedProperties,
       upcomingVisits,

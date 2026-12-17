@@ -23,6 +23,11 @@ export interface IUser extends Document {
   bio?: string;
   address?: string;
   notificationPreferences?: NotificationPreferences;
+  emergencyContact?: {
+    name?: string;
+    relationship?: string;
+    phone?: string;
+  };
   isActive: boolean;
   tokenVersion: number;
   passwordChangedAt?: Date;
@@ -55,6 +60,11 @@ const userSchema = new Schema<IUser>(
       paymentReminders: { type: Boolean, default: true },
       maintenanceUpdates: { type: Boolean, default: true },
       securityAlerts: { type: Boolean, default: true },
+    },
+    emergencyContact: {
+      name: { type: String, trim: true, maxlength: 100 },
+      relationship: { type: String, trim: true, maxlength: 60 },
+      phone: { type: String, trim: true, maxlength: 20 },
     },
     isActive: { type: Boolean, default: true },
     tokenVersion: { type: Number, default: 0 },
