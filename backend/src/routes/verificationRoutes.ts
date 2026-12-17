@@ -1,10 +1,109 @@
 import { Router } from 'express';
-import { isObjectIdOrHexString } from 'mongoose';
+import { isObjectIdOrHexString, type PipelineStage } from 'mongoose';
 import { authorize, protect, type AuthRequest } from '../middleware/auth.js';
-import { Property } from '../models/Property.js';
+import { Property, PROPERTY_TYPES } from '../models/Property.js';
+import { User } from '../models/User.js';
 
 const router = Router();
 router.use(protect, authorize('admin'));
+
+const sorts = {
+  newest: { createdAt: -1, _id: -1 },
+  oldest: { createdAt: 1, _id: 1 },
+  rent_asc: { monthlyRent: 1, _id: 1 },
+  rent_desc: { monthlyRent: -1, _id: -1 },
+} as const;
+
+function validType(type: unknown) {
+  return type === undefined || PROPERTY_TYPES.some(value => value === type);
+}
+
+router.get('/directory', async (req, res) => {
+  const { search = '', type, availability, verification, sort = 'newest', page = '1', limit = '10' } = req.query;
+  if (typeof search !== 'string' || search.length > 100 || !validType(type) ||
+      typeof page !== 'string' || !/^[1-9]\d{0,6}$/.test(page) ||
+      typeof limit !== 'string' || !/^(?:[1-9]|[1-4]\d|50)$/.test(limit) ||
+      typeof sort !== 'string' || !Object.prototype.hasOwnProperty.call(sorts, sort) ||
+      (availability !== undefined && (typeof availability !== 'string' ||
+        !['available', 'occupied', 'unavailable'].includes(availability))) ||
+      (verification !== undefined && (typeof verification !== 'string' ||
+        !['pending', 'approved', 'rejected', 'not_recorded'].includes(verification)))) {
+    res.status(400).json({ message: 'Invalid directory filters, sort or pagination.' });
+    return;
+  }
+
+  const match = {
+    ...(type && { type }),
+    ...(availability && { availabilityLabel: availability }),
+    ...(verification && { verification }),
+  };
+  const ownerLookup: PipelineStage.Lookup = {
+    $lookup: {
+      from: User.collection.name, localField: 'owner', foreignField: '_id',
+      pipeline: [{ $project: { _id: 0, name: 1, email: 1 } }], as: 'owner',
+    },
+  };
+  const ownerStages: PipelineStage.FacetPipelineStage[] = [
+    ownerLookup, { $set: { owner: { $arrayElemAt: ['$owner', 0] } } },
+  ];
+  const filtered: PipelineStage.FacetPipelineStage[] = [{ $match: match }];
+  if (search.trim()) {
+    const term = new RegExp(search.trim().replace(/[.*+?^$(){}|[\]\\]/g, '\\$&'), 'i');
+    const paths = ['title', 'owner.name', 'owner.email', 'address.street', 'address.city',
+      'address.state', 'address.zipCode', 'address.country'];
+    filtered.push(...ownerStages, { $match: { $or: paths.map(path => ({ [path]: term })) } });
+  }
+  try {
+    const [result] = await Property.aggregate([
+      { $set: {
+        monthlyRent: { $ifNull: ['$monthlyRent', '$price'] },
+        availabilityLabel: { $switch: {
+          branches: [
+            { case: { $eq: ['$status', 'rented'] }, then: 'occupied' },
+            { case: { $and: [{ $eq: ['$status', 'available'] },
+              { $ne: ['$availability.isAvailable', false] }] }, then: 'available' },
+          ],
+          default: 'unavailable',
+        } },
+        // Legacy properties can have a listing status without a recorded review.
+        verification: { $switch: {
+          branches: [
+            { case: { $eq: ['$status', 'pending_approval'] }, then: 'pending' },
+            { case: { $eq: ['$status', 'rejected'] }, then: 'rejected' },
+            { case: { $in: ['$decision', ['approved', 'rejected']] }, then: '$decision' },
+          ],
+          default: 'not_recorded',
+        } },
+      } },
+      { $facet: {
+        counts: [{ $group: {
+          _id: null, total: { $sum: 1 },
+          available: { $sum: { $cond: [{ $eq: ['$availabilityLabel', 'available'] }, 1, 0] } },
+          occupied: { $sum: { $cond: [{ $eq: ['$availabilityLabel', 'occupied'] }, 1, 0] } },
+          pending: { $sum: { $cond: [{ $eq: ['$verification', 'pending'] }, 1, 0] } },
+        } }, { $project: { _id: 0 } }],
+        matches: [...filtered, { $count: 'total' }],
+        properties: [
+          ...filtered, { $sort: sorts[sort as keyof typeof sorts] },
+          { $skip: (Number(page) - 1) * Number(limit) }, { $limit: Number(limit) },
+          ...(search.trim() ? [] : ownerStages),
+          { $project: {
+            title: 1, type: 1, address: 1, monthlyRent: 1, status: 1, availabilityLabel: 1,
+            verification: 1, owner: 1, images: 1, createdAt: 1, description: 1, amenities: 1,
+            bedrooms: 1, bathrooms: 1, areaSqFt: 1, securityDeposit: 1,
+          } },
+        ],
+      } },
+    ]);
+    const total = result.matches[0]?.total ?? 0;
+    res.json({
+      counts: result.counts[0] ?? { total: 0, available: 0, occupied: 0, pending: 0 },
+      properties: result.properties, total, totalPages: Math.ceil(total / Number(limit)),
+    });
+  } catch {
+    res.status(500).json({ message: 'Unable to load the property directory.' });
+  }
+});
 
 router.get('/', async (req, res) => {
   const { status = 'pending', search = '', type, page = '1' } = req.query;
@@ -12,7 +111,7 @@ router.get('/', async (req, res) => {
   if ((status !== 'pending' && status !== 'approved' && status !== 'rejected') ||
       typeof page !== 'string' || !/^[1-9]\d{0,6}$/.test(page) ||
       typeof search !== 'string' || search.length > 100 ||
-      (type !== undefined && (typeof type !== 'string' || !Property.schema.path('type').options.enum.includes(type)))) {
+      !validType(type)) {
     res.status(400).json({ message: 'Invalid verification filters.' });
     return;
   }

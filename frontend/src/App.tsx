@@ -31,6 +31,7 @@ import { AdminUsers } from './pages/dashboards/AdminUsers';
 import { TenantSupport } from './pages/dashboards/TenantSupport';
 import { AdminBookings } from './pages/dashboards/AdminBookings';
 import { PropertyVerification } from './pages/dashboards/PropertyVerification';
+import { PropertyDirectory } from './pages/dashboards/PropertyDirectory';
 import { AccountVerification } from './pages/dashboards/AccountVerification';
 import { ProfilePage } from './pages/dashboards/ProfilePage';
 import { PlaceholderPage } from './pages/dashboards/PlaceholderPage';
@@ -107,6 +108,7 @@ export default function App() {
               <Route path="/dashboard/admin/tenant-support" element={<TenantSupport />} />
               <Route path="/dashboard/admin/bookings" element={<AdminBookings />} />
               <Route path="/dashboard/admin/properties" element={<PropertyVerification />} />
+              <Route path="/dashboard/admin/properties/directory" element={<PropertyDirectory />} />
               <Route path="/dashboard/admin/owner-verifications" element={<AccountVerification key="owner" role="owner" />} />
               <Route path="/dashboard/admin/agent-verifications" element={<AccountVerification key="agent" role="agent" />} />
               <Route path="/dashboard/admin/enquiries" element={<PlaceholderPage title="Enquiries" />} />

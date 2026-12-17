@@ -4,9 +4,14 @@ import { apiFetch } from '../../services/api';
 import type { Property, User } from '../../types';
 
 type Decision = 'approved' | 'rejected';
-type Listing = Omit<Property, 'status'> & {
+export type Listing = Omit<Property, 'status' | 'price'> & {
+  price?: number;
+  status: Property['status'] | 'rejected';
+  createdAt?: string;
+  verification?: string;
+  availabilityLabel?: string;
   owner: Pick<User, 'name' | 'email' | 'phone'> | null;
-  updatedAt: string;
+  updatedAt?: string;
   decision?: Decision;
   reviewedBy?: { name: string };
   reviewedAt?: string;
@@ -18,8 +23,16 @@ const apiOrigin = new URL(import.meta.env.VITE_API_URL || 'http://localhost:5000
 const button = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50';
 const primary = 'rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50';
 
-function Review({ item, close, saved }: {
-  item: Listing; close: () => void; saved: (decision: Decision) => void;
+export function propertyImage(url: string) {
+  return url.startsWith('/uploads/') ? apiOrigin + url : url;
+}
+
+export function propertyRent(item: Listing) {
+  return (item.monthlyRent ?? item.price)?.toLocaleString() ?? 'Unavailable';
+}
+
+export function PropertyPreview({ item, close, saved }: {
+  item: Listing; close: () => void; saved?: (decision: Decision) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [decision, setDecision] = useState<Decision>();
@@ -30,7 +43,7 @@ function Review({ item, close, saved }: {
   const { street, city, state, zipCode, country } = item.address;
 
   async function confirm() {
-    if (!decision || busy) return;
+    if (!saved || !decision || busy) return;
     setBusy(true);
     setError('');
     try {
@@ -74,12 +87,21 @@ function Review({ item, close, saved }: {
         ) : (
           <>
             <p>{[street, city, state, zipCode, country].filter(Boolean).join(', ')}</p>
-            <p className="capitalize">{item.type} · Price {item.price.toLocaleString()} · {item.bedrooms} bedrooms · {item.bathrooms} bathrooms · {item.areaSqFt} sq ft</p>
+            <p className="capitalize">{item.type} · Monthly rent {propertyRent(item)} · {item.bedrooms} bedrooms · {item.bathrooms} bathrooms
+              {item.areaSqFt != null && ' · ' + item.areaSqFt + ' sq ft'}</p>
+            {!saved && (
+              <div className="space-y-2">
+                <p>Listing <StatusBadge status={item.status} /> · Availability <StatusBadge status={item.availabilityLabel ?? 'unknown'} /></p>
+                <p>Verification <StatusBadge status={item.verification ?? 'not_recorded'} /></p>
+                {item.createdAt && <p>Listed {new Date(item.createdAt).toLocaleDateString()}</p>}
+                {item.securityDeposit != null && <p>Security deposit {item.securityDeposit.toLocaleString()}</p>}
+              </div>
+            )}
             <p>{item.description}</p>
             {!!item.amenities?.length && <p>{item.amenities.join(', ')}</p>}
             <div className="flex gap-2 overflow-x-auto">
               {item.images?.map((url, index) => (
-                <img key={index} src={url.startsWith('/uploads/') ? apiOrigin + url : url}
+                <img key={index} src={propertyImage(url)}
                   alt={'Property photo ' + (index + 1)} className="h-44 rounded-lg" />
               ))}
             </div>
@@ -93,7 +115,7 @@ function Review({ item, close, saved }: {
                 <p>{item.reviewedBy?.name || 'Reviewer unavailable'} · {item.reviewedAt && new Date(item.reviewedAt).toLocaleString()}</p>
                 {item.rejectionReason && <p>Reason: {item.rejectionReason}</p>}
               </div>
-            ) : (
+            ) : saved && (
               <div className="flex justify-end gap-3">
                 <button className={button + ' text-red-700'} onClick={() => setDecision('rejected')}>Reject</button>
                 <button className={primary} onClick={() => setDecision('approved')}>Approve</button>
@@ -186,7 +208,7 @@ export function PropertyVerification() {
           </div>
         )}
       </section>
-      {selected && <Review item={selected} close={() => setSelected(undefined)} saved={decision => {
+      {selected && <PropertyPreview item={selected} close={() => setSelected(undefined)} saved={decision => {
         setNotice(selected.title + ' was ' + decision + '.');
         setSelected(undefined);
         refresh();
