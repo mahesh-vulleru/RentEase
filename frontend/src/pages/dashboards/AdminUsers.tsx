@@ -7,11 +7,12 @@ type Account = User & { isActive: boolean };
 type Result = { users: Account[]; total: number; page: number; totalPages: number };
 const control = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50';
 
-function useAdminData<T>(path: string) {
+function useAdminData<T>(path: string | null) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    if (!path) return;
     const controller = new AbortController();
     setData(undefined);
     setError('');
@@ -30,25 +31,84 @@ function useAdminData<T>(path: string) {
       {error} <button className="underline" onClick={() => setAttempt(n => n + 1)}>Retry</button>
     </p>
   ) : <p role="status" className="py-4 text-slate-500">Loading...</p>;
-  return { data, feedback };
+  return { data, feedback, refresh: () => setAttempt(n => n + 1) };
 }
 
-function UserDetails({ id, close }: { id: string; close: () => void }) {
+function UserDetails({ id, close, saved }: { id: string; close: () => void; saved: (created: boolean) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { data, feedback } = useAdminData<{ user: Account }>('/admin/users/' + id);
+  const creating = id === 'new';
+  const [editing, setEditing] = useState(creating);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const { data, feedback } = useAdminData<{ user: Account }>(creating ? null : '/admin/users/' + id);
   const user = data?.user;
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
 
   return (
-    <dialog ref={dialog} onClose={close} aria-labelledby="details-title"
+    <dialog ref={dialog} onClose={close} onCancel={event => { if (saving) event.preventDefault(); }} aria-labelledby="details-title"
       className="m-auto w-full max-w-md rounded-xl p-6 shadow-lg backdrop:bg-slate-900/40">
       <div className="flex items-center justify-between">
-        <h2 id="details-title" className="text-lg font-semibold">User details</h2>
-        <button className={control} onClick={() => dialog.current?.close()}>Close</button>
+        <h2 id="details-title" className="text-lg font-semibold">{creating ? 'Add User' : editing ? 'Edit user' : 'User details'}</h2>
+        <button disabled={saving} className={control} onClick={() => dialog.current?.close()}>Close</button>
       </div>
-      {user ? (
+      {editing ? (
+        <form className="mt-4 space-y-4 text-sm" onSubmit={async event => {
+          event.preventDefault();
+          const values = Object.fromEntries(new FormData(event.currentTarget));
+          const phone = String(values.phone).trim();
+          if (String(values.name).trim().length < 2) {
+            setError('Enter a name with at least two characters.');
+            return;
+          }
+          if (phone && (!/^[+\d\s()-]{7,20}$/.test(phone) || phone.replace(/\D/g, '').length < 7)) {
+            setError('Enter a phone number with at least seven digits.');
+            return;
+          }
+          setSaving(true);
+          setError('');
+          try {
+            await apiFetch(creating ? '/admin/users' : '/admin/users/' + id, {
+              method: creating ? 'POST' : 'PATCH', body: JSON.stringify(values),
+            });
+            saved(creating);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : 'Unable to save user.');
+            setSaving(false);
+          }
+        }}>
+          <fieldset disabled={saving} className="space-y-3">
+            <label className="grid gap-1">Name
+              <input className={control} name="name" required minLength={2} maxLength={100} defaultValue={user?.name} />
+            </label>
+            <label className="grid gap-1">Email
+              <input className={control} name="email" required type="email" maxLength={254}
+                disabled={user?.role === 'admin'} defaultValue={user?.email} />
+            </label>
+            <label className="grid gap-1">Phone (optional)
+              <input className={control} name="phone" type="tel" maxLength={20} defaultValue={user?.phone} />
+            </label>
+            {creating ? (
+              <>
+                <label className="grid gap-1">Role
+                  <select className={control} name="role" required>
+                    <option value="tenant">Tenant</option>
+                    <option value="owner">Owner</option>
+                    <option value="agent">Agent</option>
+                  </select>
+                </label>
+                <p className="text-amber-800">Password setup requires Forgot Password. Email delivery is not configured, so the user cannot sign in yet.</p>
+              </>
+            ) : <p className="text-slate-600">Role: {user?.role}. {user?.role === 'admin' ? 'Admin email is read-only.' : 'Changing email signs the user out and invalidates reset links.'}</p>}
+          </fieldset>
+          {error && <p role="alert" className="text-red-700">{error}</p>}
+          <button disabled={saving} className="rounded-lg bg-indigo-600 px-4 py-2 font-medium text-white disabled:opacity-50">
+            {saving ? 'Saving...' : creating ? 'Create user' : 'Save changes'}
+          </button>
+        </form>
+      ) : user ? (
+        <>
         <dl className="mt-4 grid grid-cols-[auto_1fr] gap-3 break-words text-sm text-slate-600">
           <dt>Name</dt><dd>{user.name}</dd>
           <dt>Email</dt><dd>{user.email}</dd>
@@ -58,6 +118,8 @@ function UserDetails({ id, close }: { id: string; close: () => void }) {
           <dt>Phone</dt><dd>{user.phone || 'Unavailable'}</dd>
           <dt>Last login</dt><dd>{user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString() : 'Unavailable'}</dd>
         </dl>
+        <button className={control + ' mt-5'} onClick={() => setEditing(true)}>Edit user</button>
+        </>
       ) : feedback}
     </dialog>
   );
@@ -67,11 +129,20 @@ export function AdminUsers() {
   const [selected, setSelected] = useState('');
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState('');
-  const { data, feedback } = useAdminData<Result>('/admin/users?page=' + page + '&' + filters);
+  const [notice, setNotice] = useState('');
+  const { data, feedback, refresh } = useAdminData<Result>('/admin/users?page=' + page + '&' + filters);
+  useEffect(() => {
+    if (data && page > Math.max(1, data.totalPages)) setPage(Math.max(1, data.totalPages));
+  }, [data, page]);
 
   return (
     <div className="space-y-6 text-sm text-slate-900">
-      <h1 className="text-2xl font-bold">User Management</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">User Management</h1>
+        <button className="rounded-lg bg-indigo-600 px-4 py-2 font-medium text-white"
+          onClick={() => { setNotice(''); setSelected('new'); }}>Add User</button>
+      </div>
+      {notice && <p role="status" className="text-emerald-700">{notice}</p>}
       <form className="flex flex-wrap gap-3" onSubmit={event => {
         event.preventDefault();
         const params = new URLSearchParams();
@@ -118,7 +189,7 @@ export function AdminUsers() {
                         <td className="px-3">{user.createdAt ? new Date(user.createdAt).toLocaleDateString() : 'Unavailable'}</td>
                         <td className="px-3">
                           <button className="font-medium text-indigo-600" aria-label={'View ' + user.name}
-                            onClick={() => setSelected(user.id)}>View</button>
+                            onClick={() => { setNotice(''); setSelected(user.id); }}>View</button>
                         </td>
                       </tr>
                     ))}
@@ -136,7 +207,12 @@ export function AdminUsers() {
           </>
         )}
       </section>
-      {selected && <UserDetails id={selected} close={() => setSelected('')} />}
+      {selected && <UserDetails id={selected} close={() => setSelected('')} saved={created => {
+        setSelected('');
+        setNotice(created ? 'User created. Password setup is pending email delivery.' : 'User details updated.');
+        if (created) setPage(1);
+        refresh();
+      }} />}
     </div>
   );
 }
