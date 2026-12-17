@@ -125,11 +125,22 @@ export function AgentDashboard() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Welcome back, {agentName}</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Here is your leasing overview, assigned properties, and upcoming client schedule.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Welcome back, {agentName}</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Manage your assigned properties, upcoming visits, and client enquiries.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={fetchDashboard}
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+        >
+          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          {loading ? 'Refreshing...' : 'Refresh'}
+        </button>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
