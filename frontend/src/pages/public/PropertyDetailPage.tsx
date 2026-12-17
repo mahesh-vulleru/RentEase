@@ -45,6 +45,10 @@ export function PropertyDetailPage() {
         setIsSaved((res.savedProperties ?? []).some((item) => item.property._id === id));
       })
       .catch(() => undefined);
+    void apiFetch('/tenant/recently-viewed', {
+      method: 'POST',
+      body: JSON.stringify({ propertyId: id }),
+    }).catch(() => undefined);
   }, [canSave, id]);
 
   const handleToggleSave = async () => {
