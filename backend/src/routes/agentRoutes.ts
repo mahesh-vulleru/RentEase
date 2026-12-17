@@ -1,6 +1,9 @@
 import { Router, Response } from 'express';
 import { authorize, AuthRequest, protect } from '../middleware/auth.js';
 import { Property } from '../models/Property.js';
+import { Lead, LeadStatus } from '../models/Lead.js';
+
+const VALID_LEAD_STATUSES: LeadStatus[] = ['New', 'Contacted', 'Interested', 'Converted', 'Lost'];
 import { Application } from '../models/Application.js';
 import { Lease } from '../models/Lease.js';
 import { MaintenanceRequest } from '../models/MaintenanceRequest.js';
@@ -107,6 +110,132 @@ router.get('/dashboard', protect, authorize('agent'), async (req: AuthRequest, r
     });
   } catch (error) {
     res.status(500).json({ message: (error as Error).message });
+  }
+});
+
+router.get('/leads', protect, authorize('agent'), async (req: AuthRequest, res: Response) => {
+  try {
+    const agentId = req.user!.id;
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const status = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+
+    const filter: Record<string, unknown> = { agent: agentId };
+    if (status && VALID_LEAD_STATUSES.includes(status as LeadStatus)) {
+      filter.status = status;
+    }
+    if (search) {
+      const regex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      filter.$or = [{ name: regex }, { email: regex }, { phone: regex }, { source: regex }];
+    }
+
+    const [leads, total] = await Promise.all([
+      Lead.find(filter)
+        .populate('interestedProperty', 'title address.city price')
+        .sort({ updatedAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      Lead.countDocuments(filter),
+    ]);
+
+    res.json({
+      leads,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ message: (error as Error).message });
+  }
+});
+
+router.get('/leads/:id', protect, authorize('agent'), async (req: AuthRequest, res: Response) => {
+  try {
+    const lead = await Lead.findOne({ _id: req.params.id, agent: req.user!.id })
+      .populate('interestedProperty', 'title address price')
+      .lean();
+    if (!lead) {
+      res.status(404).json({ message: 'Lead not found' });
+      return;
+    }
+    res.json({ lead });
+  } catch (error) {
+    res.status(500).json({ message: (error as Error).message });
+  }
+});
+
+router.post('/leads', protect, authorize('agent'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { name, email, phone, interestedProperty, source, status, lastContactDate, followUpDate, notes } =
+      req.body as Record<string, unknown>;
+
+    if (typeof name !== 'string' || !name.trim() || typeof email !== 'string' || !email.includes('@')) {
+      res.status(400).json({ message: 'Valid name and email are required' });
+      return;
+    }
+    if (status && !VALID_LEAD_STATUSES.includes(status as LeadStatus)) {
+      res.status(400).json({ message: 'Invalid lead status' });
+      return;
+    }
+
+    const lead = await Lead.create({
+      agent: req.user!.id,
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      phone: typeof phone === 'string' ? phone.trim() : undefined,
+      interestedProperty: interestedProperty || undefined,
+      source: typeof source === 'string' && source.trim() ? source.trim() : 'Website',
+      status: (status as LeadStatus) || 'New',
+      lastContactDate: lastContactDate ? new Date(String(lastContactDate)) : undefined,
+      followUpDate: followUpDate ? new Date(String(followUpDate)) : undefined,
+      notes: typeof notes === 'string' ? notes.trim() : undefined,
+    });
+
+    res.status(201).json({ lead });
+  } catch (error) {
+    res.status(400).json({ message: (error as Error).message });
+  }
+});
+
+router.patch('/leads/:id', protect, authorize('agent'), async (req: AuthRequest, res: Response) => {
+  try {
+    const updates: Record<string, unknown> = {};
+    const allowed = ['name', 'email', 'phone', 'interestedProperty', 'source', 'status', 'lastContactDate', 'followUpDate', 'notes'];
+
+    for (const key of allowed) {
+      if (req.body[key] !== undefined) {
+        updates[key] = req.body[key];
+      }
+    }
+
+    if (updates.status && !VALID_LEAD_STATUSES.includes(updates.status as LeadStatus)) {
+      res.status(400).json({ message: 'Invalid lead status' });
+      return;
+    }
+    if (updates.email !== undefined && (typeof updates.email !== 'string' || !updates.email.includes('@'))) {
+      res.status(400).json({ message: 'Valid email is required' });
+      return;
+    }
+
+    const lead = await Lead.findOneAndUpdate(
+      { _id: req.params.id, agent: req.user!.id },
+      updates,
+      { new: true, runValidators: true }
+    ).populate('interestedProperty', 'title address.city price');
+
+    if (!lead) {
+      res.status(404).json({ message: 'Lead not found' });
+      return;
+    }
+
+    res.json({ lead });
+  } catch (error) {
+    res.status(400).json({ message: (error as Error).message });
   }
 });
 
