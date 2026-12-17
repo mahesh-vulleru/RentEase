@@ -4,6 +4,7 @@ import { Types } from 'mongoose';
 import { AuthRequest, authorize, protect } from '../middleware/auth.js';
 import { Application } from '../models/Application.js';
 import { Lease } from '../models/Lease.js';
+import { Lead } from '../models/Lead.js';
 import { MaintenanceRequest } from '../models/MaintenanceRequest.js';
 import { Payment } from '../models/Payment.js';
 import { Property } from '../models/Property.js';
@@ -1946,6 +1947,83 @@ router.delete(
       res.json({ message: 'Local contact removed', contactId });
     } catch {
       res.status(500).json({ message: 'Unable to remove local contact' });
+    }
+  }
+);
+
+router.get(
+  '/enquiries',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const enquiries = await Lead.find({ email: req.user!.email.toLowerCase() })
+        .populate('interestedProperty', 'title address price')
+        .populate('agent', 'name email')
+        .sort({ createdAt: -1 })
+        .lean();
+      res.json({ enquiries });
+    } catch {
+      res.status(500).json({ message: 'Unable to load property enquiries' });
+    }
+  }
+);
+
+router.post(
+  '/enquiries',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const propertyId = typeof req.body?.propertyId === 'string' ? req.body.propertyId.trim() : '';
+      const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+      const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+
+      if (!Types.ObjectId.isValid(propertyId)) {
+        res.status(400).json({ message: 'Invalid property identifier' });
+        return;
+      }
+      if (message.length < 5 || message.length > 500) {
+        res.status(400).json({ message: 'Enquiry message must be 5–500 characters' });
+        return;
+      }
+      if (phone && !/^[+\d\s()-]{7,20}$/.test(phone)) {
+        res.status(400).json({ message: 'Please enter a valid phone number' });
+        return;
+      }
+
+      const property = await Property.findById(propertyId).lean();
+      if (!property) {
+        res.status(404).json({ message: 'Property not found' });
+        return;
+      }
+
+      const email = req.user!.email.toLowerCase();
+      const duplicate = await Lead.findOne({
+        email,
+        interestedProperty: propertyId,
+        status: { $in: ['New', 'Contacted', 'Interested'] },
+      }).lean();
+      if (duplicate) {
+        res.status(409).json({ message: 'You already have an active enquiry for this property' });
+        return;
+      }
+
+      const assignee = property.agent ?? property.owner;
+      const enquiry = await Lead.create({
+        agent: assignee,
+        name: req.user!.name,
+        email,
+        ...(phone ? { phone } : {}),
+        interestedProperty: propertyId,
+        source: 'Tenant Portal',
+        status: 'New',
+        notes: message,
+      });
+
+      res.status(201).json({ message: 'Property enquiry submitted', enquiry });
+    } catch {
+      res.status(500).json({ message: 'Unable to submit property enquiry' });
     }
   }
 );
