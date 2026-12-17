@@ -1,5 +1,5 @@
 import { ChangeEvent, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, CheckCircle2, Image as ImageIcon, ImagePlus, Loader2, RotateCcw, Star, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, ImagePlus, Loader2, RotateCcw, Star, Trash2, X } from 'lucide-react';
 import { uploadPropertyImages } from '../../services/api';
 import {
   moveImageItem,
@@ -14,32 +14,51 @@ interface PropertyImageUploadProps {
 
 export function PropertyImageUpload({ images, onChange }: PropertyImageUploadProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadSuccess, setUploadSuccess] = useState(false);
+  const [uploadCancelled, setUploadCancelled] = useState(false);
   const [failedFiles, setFailedFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const performUpload = async (filesToUpload: File[]) => {
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setIsUploading(true);
     setUploadProgress(null);
     setUploadSuccess(false);
+    setUploadCancelled(false);
     setError(null);
     try {
-      const result = await uploadPropertyImages(filesToUpload, (percent) => {
-        setUploadProgress(percent);
-      });
+      const result = await uploadPropertyImages(
+        filesToUpload,
+        (percent) => setUploadProgress(percent),
+        controller.signal
+      );
       onChange([...images, ...result.images]);
       setFailedFiles([]);
       setUploadSuccess(true);
-    } catch {
-      setUploadSuccess(false);
-      setFailedFiles(filesToUpload);
-      setError('Property image upload failed. Please try again.');
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setUploadCancelled(true);
+        setFailedFiles([]);
+        setError(null);
+      } else {
+        setUploadSuccess(false);
+        setFailedFiles(filesToUpload);
+        setError('Property image upload failed. Please try again.');
+      }
     } finally {
+      abortControllerRef.current = null;
       setIsUploading(false);
       setUploadProgress(null);
     }
+  };
+
+  const handleCancelUpload = () => {
+    abortControllerRef.current?.abort();
   };
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -106,13 +125,18 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
       {isUploading && (
         <div className="space-y-1">
           <div className="flex items-center justify-between text-xs text-slate-600">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
-                Uploading
-              </span>
-              <span>Uploading images...</span>
-            </span>
-            {uploadProgress !== null && <span>{uploadProgress}%</span>}
+            <span>Uploading images...</span>
+            <div className="flex items-center gap-2">
+              {uploadProgress !== null && <span>{uploadProgress}%</span>}
+              <button
+                type="button"
+                onClick={handleCancelUpload}
+                className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <X className="h-3 w-3" />
+                Cancel
+              </button>
+            </div>
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
             <div
@@ -121,6 +145,12 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
             />
           </div>
         </div>
+      )}
+
+      {uploadCancelled && !isUploading && !error && (
+        <p role="status" className="text-xs text-slate-600">
+          Upload cancelled
+        </p>
       )}
 
       {uploadSuccess && !isUploading && !error && (
@@ -132,14 +162,7 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
 
       {error && (
         <div role="alert" className="flex items-center justify-between gap-2 text-xs text-red-600">
-          <span className="inline-flex items-center gap-1.5">
-            {failedFiles.length > 0 && (
-              <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-700">
-                Failed
-              </span>
-            )}
-            <span>{error}</span>
-          </span>
+          <span>{error}</span>
           {failedFiles.length > 0 && !isUploading && (
             <button
               type="button"
@@ -153,14 +176,8 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
         </div>
       )}
 
-      {images.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center">
-          <ImageIcon className="h-6 w-6 text-slate-400" />
-          <p className="mt-2 text-xs font-medium text-slate-700">No property images selected</p>
-          <p className="mt-0.5 text-xs text-slate-500">Choose images to preview your property</p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {images.length > 0 && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {images.map((url, index) => (
             <div
               key={`${url}-${index}`}
@@ -177,9 +194,6 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
                   Cover
                 </span>
               )}
-              <span className="absolute right-1.5 top-1.5 rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                Uploaded
-              </span>
 
               <div className="flex items-center justify-between gap-1 border-t border-slate-200 bg-white px-1.5 py-1">
                 <div className="flex items-center gap-1">

@@ -32,9 +32,15 @@ export async function createProperty(payload: CreatePropertyPayload): Promise<{ 
 
 export function uploadPropertyImages(
   files: File[],
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number) => void,
+  signal?: AbortSignal
 ): Promise<{ images: string[] }> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Upload cancelled', 'AbortError'));
+      return;
+    }
+
     const token = localStorage.getItem('rentease_token');
     const formData = new FormData();
     files.forEach((file) => formData.append('images', file));
@@ -45,6 +51,9 @@ export function uploadPropertyImages(
       xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     }
 
+    const onAbortSignal = () => xhr.abort();
+    signal?.addEventListener('abort', onAbortSignal, { once: true });
+
     if (onProgress) {
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable && event.total > 0) {
@@ -53,7 +62,13 @@ export function uploadPropertyImages(
       };
     }
 
+    xhr.onabort = () => {
+      signal?.removeEventListener('abort', onAbortSignal);
+      reject(new DOMException('Upload cancelled', 'AbortError'));
+    };
+
     xhr.onload = () => {
+      signal?.removeEventListener('abort', onAbortSignal);
       try {
         const data = JSON.parse(xhr.responseText || '{}') as { images?: string[]; message?: string };
         if (xhr.status >= 200 && xhr.status < 300 && data.images) {
@@ -66,7 +81,10 @@ export function uploadPropertyImages(
       }
     };
 
-    xhr.onerror = () => reject(new Error('Network error during image upload'));
+    xhr.onerror = () => {
+      signal?.removeEventListener('abort', onAbortSignal);
+      reject(new Error('Network error during image upload'));
+    };
     xhr.send(formData);
   });
 }
