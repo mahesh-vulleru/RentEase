@@ -1393,4 +1393,83 @@ router.post(
   }
 );
 
+router.get(
+  '/recently-viewed',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const userDoc = await User.findById(req.user!.id)
+        .select('recentlyViewed')
+        .populate('recentlyViewed.property', 'title address price bedrooms bathrooms status images')
+        .lean();
+
+      const items = (userDoc?.recentlyViewed ?? [])
+        .filter((entry) => Boolean(entry.property))
+        .sort((a, b) => new Date(b.viewedAt).getTime() - new Date(a.viewedAt).getTime())
+        .slice(0, 8);
+
+      res.json({ recentlyViewed: items });
+    } catch {
+      res.status(500).json({ message: 'Unable to load recently viewed properties' });
+    }
+  }
+);
+
+router.post(
+  '/recently-viewed',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const propertyId = typeof req.body?.propertyId === 'string' ? req.body.propertyId.trim() : '';
+      if (!Types.ObjectId.isValid(propertyId)) {
+        res.status(400).json({ message: 'Invalid property identifier' });
+        return;
+      }
+
+      const exists = await Property.findById(propertyId).select('_id').lean();
+      if (!exists) {
+        res.status(404).json({ message: 'Property not found' });
+        return;
+      }
+
+      await User.updateOne(
+        { _id: req.user!.id },
+        { $pull: { recentlyViewed: { property: new Types.ObjectId(propertyId) } } }
+      );
+      await User.updateOne(
+        { _id: req.user!.id },
+        {
+          $push: {
+            recentlyViewed: {
+              $each: [{ property: new Types.ObjectId(propertyId), viewedAt: new Date() }],
+              $position: 0,
+              $slice: 8,
+            },
+          },
+        }
+      );
+
+      res.status(201).json({ message: 'View recorded' });
+    } catch {
+      res.status(500).json({ message: 'Unable to record property view' });
+    }
+  }
+);
+
+router.delete(
+  '/recently-viewed',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      await User.updateOne({ _id: req.user!.id }, { $set: { recentlyViewed: [] } });
+      res.json({ message: 'Recently viewed history cleared' });
+    } catch {
+      res.status(500).json({ message: 'Unable to clear recently viewed history' });
+    }
+  }
+);
+
 export default router;

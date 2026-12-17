@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Heart, Trash2 } from 'lucide-react';
+import { Clock, Heart, Trash2 } from 'lucide-react';
 import { Property } from '../../types';
 import { apiFetch } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -12,29 +12,51 @@ interface SavedPropertyItem {
   property: Property;
 }
 
+interface RecentlyViewedItem {
+  viewedAt: string;
+  property: Property;
+}
+
 export function SavedPropertiesPage() {
   const { token } = useAuth();
   const [items, setItems] = useState<SavedPropertyItem[]>([]);
+  const [recentItems, setRecentItems] = useState<RecentlyViewedItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const loadSaved = useCallback(async () => {
     if (!token) {
       setItems([]);
+      setRecentItems([]);
       setLoading(false);
       return;
     }
     setLoading(true);
     setError('');
     try {
-      const res = await apiFetch<{ savedProperties: SavedPropertyItem[] }>('/tenant/saved-properties');
+      const [res, recentRes] = await Promise.all([
+        apiFetch<{ savedProperties: SavedPropertyItem[] }>('/tenant/saved-properties'),
+        apiFetch<{ recentlyViewed: RecentlyViewedItem[] }>('/tenant/recently-viewed').catch(() => ({
+          recentlyViewed: [],
+        })),
+      ]);
       setItems(res.savedProperties ?? []);
+      setRecentItems(recentRes.recentlyViewed ?? []);
     } catch (err) {
       setError((err as Error).message || 'Unable to load saved properties.');
     } finally {
       setLoading(false);
     }
   }, [token]);
+
+  const handleClearHistory = async () => {
+    try {
+      await apiFetch('/tenant/recently-viewed', { method: 'DELETE' });
+      setRecentItems([]);
+    } catch (err) {
+      setError((err as Error).message || 'Unable to clear recently viewed history.');
+    }
+  };
 
   useEffect(() => {
     void loadSaved();
@@ -110,6 +132,29 @@ export function SavedPropertiesPage() {
               </button>
             </div>
           ))}
+        </div>
+      )}
+
+      {recentItems.length > 0 && (
+        <div className="space-y-4 border-t border-slate-200 pt-6">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Clock className="h-5 w-5 text-indigo-600" />
+              <h2 className="text-lg font-semibold text-slate-900">Recently Viewed Properties</h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleClearHistory()}
+              className="text-xs font-medium text-slate-500 hover:text-rose-600"
+            >
+              Clear History
+            </button>
+          </div>
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            {recentItems.map((item) => (
+              <PropertyCard key={item.property._id} property={item.property} />
+            ))}
+          </div>
         </div>
       )}
     </div>
