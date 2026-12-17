@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, Building2, CalendarCheck, Inbox, RefreshCw, Users } from 'lucide-react';
+import { AlertCircle, Building2, CalendarCheck, CheckCircle2, Inbox, RefreshCw, Users } from 'lucide-react';
 import { StatCard } from '../../components/shared/StatCard';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
@@ -12,6 +12,7 @@ interface AgentDashboardData {
     activeLeadCount: number;
     upcomingVisitCount: number;
     pendingEnquiryCount: number;
+    completedEnquiryCount?: number;
   };
   assignedProperties: Array<{
     _id: string;
@@ -120,6 +121,7 @@ export function AgentDashboard() {
     activeLeadCount: 0,
     upcomingVisitCount: 0,
     pendingEnquiryCount: 0,
+    completedEnquiryCount: 0,
   };
   const agentName = data?.agent?.name || user?.name || 'Agent';
 
@@ -167,6 +169,12 @@ export function AgentDashboard() {
           value={summary.pendingEnquiryCount}
           subtitle="Awaiting response"
           icon={<Inbox className="h-5 w-5" />}
+        />
+        <StatCard
+          title="Completed Enquiries"
+          value={summary.completedEnquiryCount ?? 0}
+          subtitle="Approved & closed"
+          icon={<CheckCircle2 className="h-5 w-5" />}
         />
       </div>
 
