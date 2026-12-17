@@ -221,14 +221,26 @@ export function AgentDashboard() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-semibold text-slate-900">Recent Enquiries</h2>
           {Boolean(data?.recentClientInteractions?.length) && (
-            <input
-              type="search"
-              value={enquirySearch}
-              onChange={(e) => setEnquirySearch(e.target.value)}
-              placeholder="Search by customer name..."
-              aria-label="Search enquiries by customer name"
-              className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 sm:w-64"
-            />
+            <div className="relative w-full sm:w-64">
+              <input
+                type="search"
+                value={enquirySearch}
+                onChange={(e) => setEnquirySearch(e.target.value)}
+                placeholder="Search by customer name..."
+                aria-label="Search enquiries by customer name"
+                className="w-full rounded-lg border border-slate-300 py-1.5 pl-3 pr-8 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+              {enquirySearch && (
+                <button
+                  type="button"
+                  onClick={() => setEnquirySearch('')}
+                  aria-label="Clear enquiry search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           )}
         </div>
         {!data?.recentClientInteractions?.length ? (
