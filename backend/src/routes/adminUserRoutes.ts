@@ -1,6 +1,8 @@
-import { Router } from 'express';
+import { randomBytes } from 'node:crypto';
+import { Router, type Response } from 'express';
 import { isObjectIdOrHexString } from 'mongoose';
-import { authorize, protect } from '../middleware/auth.js';
+import { authorize, protect, type AuthRequest } from '../middleware/auth.js';
+import { isValidEmail } from '../utils/auth.js';
 import { User, USER_ROLES, type IUser } from '../models/User.js';
 
 const router = Router();
@@ -59,6 +61,100 @@ router.get('/:id', async (req, res) => {
     res.json({ user: { ...summary(user), phone: user.phone, lastLoginAt: user.lastLoginAt } });
   } catch {
     res.status(500).json({ message: 'Unable to load user details.' });
+  }
+});
+
+function contactFields(body: Record<string, unknown>, creating: boolean) {
+  const allowed = creating ? ['name', 'email', 'phone', 'role'] : ['name', 'email', 'phone'];
+  if (Object.keys(body).some(key => !allowed.includes(key))) return null;
+
+  const values: { name?: string; email?: string; phone?: string } = {};
+  if (creating || body.name !== undefined) {
+    if (typeof body.name !== 'string' || body.name.trim().length < 2 || body.name.trim().length > 100) return null;
+    values.name = body.name.trim();
+  }
+  if (creating || body.email !== undefined) {
+    if (typeof body.email !== 'string' || body.email.trim().length > 254 || !isValidEmail(body.email)) return null;
+    values.email = body.email.trim().toLowerCase();
+  }
+  if (body.phone !== undefined) {
+    if (typeof body.phone !== 'string') return null;
+    values.phone = body.phone.trim();
+    if (values.phone && (!/^[+\d\s()-]{7,20}$/.test(values.phone) || values.phone.replace(/\D/g, '').length < 7)) return null;
+  }
+  return Object.keys(values).length ? values : null;
+}
+
+function writeError(res: Response, error: unknown) {
+  // The unique email index also protects concurrent requests.
+  if ((error as { code?: number })?.code === 11000) {
+    res.status(409).json({ message: 'An account with this email already exists.' });
+  } else {
+    res.status(500).json({ message: 'Unable to save user details.' });
+  }
+}
+
+router.post('/', async (req: AuthRequest, res) => {
+  const body = req.body ?? {};
+  const values = contactFields(body, true);
+  if (!values || !['tenant', 'owner', 'agent'].includes(body.role)) {
+    res.status(400).json({ message: 'Check the name, email, phone and permitted role.' });
+    return;
+  }
+  try {
+    const user = await User.create({
+      ...values, role: body.role,
+      // Hashed by the User save hook. Only the existing password reset flow can set a known password.
+      password: randomBytes(32).toString('hex'),
+      adminHistory: [{ action: 'created', actor: req.user!.id, fields: [...Object.keys(values), 'role'], at: new Date() }],
+    });
+    res.status(201).json({ user: summary(user), passwordSetup: 'reset-required' });
+  } catch (error) {
+    writeError(res, error);
+  }
+});
+
+router.patch('/:id', async (req: AuthRequest, res) => {
+  const values = contactFields(req.body ?? {}, false);
+  if (!isObjectIdOrHexString(req.params.id) || !values) {
+    res.status(400).json({ message: 'Provide a valid user ID and contact details only.' });
+    return;
+  }
+  try {
+    const current = await User.findById(req.params.id).select('name email phone role');
+    if (!current) {
+      res.status(404).json({ message: 'User not found.' });
+      return;
+    }
+    const changes = Object.fromEntries(Object.entries(values).filter(([key, value]) =>
+      value !== (current[key as keyof typeof values] ?? '')));
+    if (!Object.keys(changes).length) {
+      res.status(400).json({ message: 'No changes to save.' });
+      return;
+    }
+    if (changes.email && current.role === 'admin') {
+      res.status(403).json({ message: 'Administrator recovery emails cannot be changed here.' });
+      return;
+    }
+    const user = await User.findOneAndUpdate(
+      { _id: req.params.id, role: current.role, email: current.email },
+      {
+        $set: changes,
+        ...(changes.email && {
+          $inc: { tokenVersion: 1 },
+          $unset: { resetPasswordTokenHash: 1, resetPasswordExpiresAt: 1 },
+        }),
+        $push: { adminHistory: { action: 'updated', actor: req.user!.id, fields: Object.keys(changes), at: new Date() } },
+      },
+      { new: true, runValidators: true }
+    ).select(fields + ' phone');
+    if (!user) {
+      res.status(409).json({ message: 'Account changed. Reopen it and try again.' });
+      return;
+    }
+    res.json({ user: { ...summary(user), phone: user.phone } });
+  } catch (error) {
+    writeError(res, error);
   }
 });
 
