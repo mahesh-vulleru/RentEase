@@ -64,6 +64,7 @@ export function AgentDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [enquirySearch, setEnquirySearch] = useState('');
+  const [enquiryStatusFilter, setEnquiryStatusFilter] = useState<'all' | 'pending' | 'active' | 'completed'>('all');
 
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
@@ -126,10 +127,20 @@ export function AgentDashboard() {
   };
   const agentName = data?.agent?.name || user?.name || 'Agent';
   const normalizedSearch = enquirySearch.trim().toLowerCase();
+  const matchesStatusFilter = (status: string) => {
+    const s = status.toLowerCase();
+    if (enquiryStatusFilter === 'pending') return s === 'submitted' || s === 'pending';
+    if (enquiryStatusFilter === 'active') return s === 'under_review' || s === 'active';
+    if (enquiryStatusFilter === 'completed') return s === 'approved' || s === 'rejected' || s === 'completed';
+    return true;
+  };
   const filteredEnquiries = (data?.recentClientInteractions ?? [])
-    .filter((enquiry) =>
-      normalizedSearch ? enquiry.clientName.toLowerCase().includes(normalizedSearch) : true
-    )
+    .filter((enquiry) => {
+      const matchesName = normalizedSearch
+        ? enquiry.clientName.toLowerCase().includes(normalizedSearch)
+        : true;
+      return matchesName && matchesStatusFilter(enquiry.status);
+    })
     .slice(0, 3);
 
   return (
@@ -189,14 +200,29 @@ export function AgentDashboard() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-semibold text-slate-900">Recent Enquiries</h2>
           {Boolean(data?.recentClientInteractions?.length) && (
-            <input
-              type="search"
-              value={enquirySearch}
-              onChange={(e) => setEnquirySearch(e.target.value)}
-              placeholder="Search by customer name..."
-              aria-label="Search enquiries by customer name"
-              className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 sm:w-64"
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={enquiryStatusFilter}
+                onChange={(e) =>
+                  setEnquiryStatusFilter(e.target.value as 'all' | 'pending' | 'active' | 'completed')
+                }
+                aria-label="Filter enquiries by status"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              >
+                <option value="all">All</option>
+                <option value="pending">Pending</option>
+                <option value="active">Active</option>
+                <option value="completed">Completed</option>
+              </select>
+              <input
+                type="search"
+                value={enquirySearch}
+                onChange={(e) => setEnquirySearch(e.target.value)}
+                placeholder="Search by customer name..."
+                aria-label="Search enquiries by customer name"
+                className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 sm:w-64"
+              />
+            </div>
           )}
         </div>
         {!data?.recentClientInteractions?.length ? (
