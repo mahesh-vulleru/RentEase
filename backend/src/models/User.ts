@@ -35,13 +35,17 @@ export interface IUser extends Document {
     petFriendly?: boolean;
   };
   isActive: boolean;
+  suspendedAt?: Date;
   tokenVersion: number;
   passwordChangedAt?: Date;
   lastLoginAt?: Date;
   resetPasswordTokenHash?: string;
   resetPasswordExpiresAt?: Date;
   adminHistory?: {
-    action: 'created' | 'updated';
+    action: 'created' | 'updated' | 'activate' | 'suspend' | 'restore';
+    previousStatus?: 'active' | 'inactive' | 'suspended';
+    newStatus?: 'active' | 'suspended';
+    reason?: string;
     actor: mongoose.Types.ObjectId;
     fields: string[];
     at: Date;
@@ -85,6 +89,7 @@ const userSchema = new Schema<IUser>(
       petFriendly: { type: Boolean, default: false },
     },
     isActive: { type: Boolean, default: true },
+    suspendedAt: { type: Date, select: false },
     tokenVersion: { type: Number, default: 0 },
     passwordChangedAt: { type: Date },
     lastLoginAt: { type: Date },
@@ -95,7 +100,10 @@ const userSchema = new Schema<IUser>(
       default: undefined,
       type: [{
         _id: false,
-        action: { type: String, enum: ['created', 'updated'], required: true },
+        action: { type: String, enum: ['created', 'updated', 'activate', 'suspend', 'restore'], required: true },
+        previousStatus: { type: String, enum: ['active', 'inactive', 'suspended'] },
+        newStatus: { type: String, enum: ['active', 'suspended'] },
+        reason: { type: String, trim: true, maxlength: 1000 },
         actor: { type: Schema.Types.ObjectId, ref: 'User', required: true },
         fields: [String],
         at: { type: Date, required: true },
