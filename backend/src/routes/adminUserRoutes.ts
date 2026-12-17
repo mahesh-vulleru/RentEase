@@ -8,10 +8,10 @@ import { User, USER_ROLES, type IUser } from '../models/User.js';
 const router = Router();
 router.use(protect, authorize('admin'));
 
-const fields = 'name email role isActive createdAt';
+const fields = 'name email role isActive createdAt +suspendedAt';
 
-function summary({ id, name, email, role, isActive, createdAt }: IUser) {
-  return { id, name, email, role, isActive, createdAt };
+function summary({ id, name, email, role, isActive, createdAt, suspendedAt }: IUser) {
+  return { id, name, email, role, isActive, createdAt, ...(suspendedAt && { suspendedAt }) };
 }
 
 function positiveInteger(value: unknown, max: number) {
@@ -25,7 +25,7 @@ router.get('/', async (req, res) => {
   const limit = positiveInteger(req.query.limit ?? '20', 100);
   if (!page || !limit || typeof search !== 'string' || search.length > 100 ||
       (role !== undefined && !USER_ROLES.some(value => value === role)) ||
-      (status !== undefined && status !== 'active' && status !== 'inactive')) {
+      (status !== undefined && status !== 'active' && status !== 'inactive' && status !== 'suspended')) {
     res.status(400).json({ message: 'Invalid search, role, status or pagination.' });
     return;
   }
@@ -34,6 +34,8 @@ router.get('/', async (req, res) => {
   const filter = {
     ...(typeof role === 'string' && { role }),
     ...(status && { isActive: status === 'active' }),
+    ...(status === 'inactive' && { suspendedAt: null }),
+    ...(status === 'suspended' && { suspendedAt: { $ne: null } }),
     ...(search.trim() && { $or: [{ name: term }, { email: term }] }),
   };
   try {
@@ -155,6 +157,58 @@ router.patch('/:id', async (req: AuthRequest, res) => {
     res.json({ user: { ...summary(user), phone: user.phone } });
   } catch (error) {
     writeError(res, error);
+  }
+});
+
+router.patch('/:id/status', async (req: AuthRequest, res) => {
+  const { action, reason } = req.body ?? {};
+  const id = String(req.params.id).toLowerCase();
+  if (!isObjectIdOrHexString(id) || !['activate', 'suspend', 'restore'].includes(action)) {
+    res.status(400).json({ message: 'Invalid account or status action.' });
+    return;
+  }
+  const suspending = action === 'suspend';
+  if (suspending && id === req.user!.id.toLowerCase()) {
+    res.status(403).json({ message: 'You cannot suspend your own account.' });
+    return;
+  }
+  if ((reason !== undefined && (typeof reason !== 'string' || reason.length > 1000)) ||
+      (suspending && !reason?.trim())) {
+    res.status(400).json({ message: 'Provide a suspension reason of up to 1,000 characters.' });
+    return;
+  }
+
+  const at = new Date();
+  const previousStatus = suspending ? 'active' : action === 'restore' ? 'suspended' : 'inactive';
+  const entry = {
+    action, actor: req.user!.id, at, previousStatus,
+    newStatus: suspending ? 'suspended' : 'active',
+    fields: ['isActive', 'suspendedAt'],
+    reason: reason?.trim() || (action === 'restore' ? 'Access restored by admin' : 'Account activated by admin'),
+  };
+  try {
+    // Match the source state in the same write as session revocation and the audit entry.
+    const user = await User.findOneAndUpdate(
+      { _id: id, isActive: suspending, suspendedAt: action === 'restore' ? { $ne: null } : null },
+      {
+        $set: { isActive: !suspending, ...(suspending && { suspendedAt: at }) },
+        $unset: { resetPasswordTokenHash: 1, resetPasswordExpiresAt: 1, ...(!suspending && { suspendedAt: 1 }) },
+        $inc: { tokenVersion: 1 },
+        $push: { adminHistory: entry },
+      },
+      { new: true, runValidators: true }
+    ).select(fields);
+    if (!user) {
+      if (!await User.exists({ _id: id })) {
+        res.status(404).json({ message: 'User not found.' });
+        return;
+      }
+      res.status(409).json({ message: 'This action no longer applies. Reopen the account to check its status.' });
+      return;
+    }
+    res.json({ user: summary(user) });
+  } catch {
+    res.status(500).json({ message: 'Unable to update account status.' });
   }
 });
 

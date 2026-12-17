@@ -4,6 +4,7 @@ const variantStyles: Record<string, string> = {
   unavailable: 'bg-rose-50 text-rose-700 border-rose-200',
   available: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   active: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  suspended: 'bg-rose-50 text-rose-700 border-rose-200',
   paid: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   resolved: 'bg-emerald-50 text-emerald-700 border-emerald-200',

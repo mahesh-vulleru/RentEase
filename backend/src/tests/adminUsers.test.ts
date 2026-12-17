@@ -144,7 +144,7 @@ describe('Admin users API', () => {
     const response = await fetch(url + '?search=T%2B1&role=tenant&status=inactive&page=2&limit=10', authenticate());
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { users: [account], page: 2, limit: 10, total: 11, totalPages: 2 });
-    const filter = { role: 'tenant', isActive: false, $or: [{ name: /T\+1/i }, { email: /T\+1/i }] };
+    const filter = { role: 'tenant', isActive: false, suspendedAt: null, $or: [{ name: /T\+1/i }, { email: /T\+1/i }] };
     assert.deepEqual(find.mock.calls[0].arguments, [filter]);
     assert.deepEqual(count.mock.calls[0].arguments, [filter]);
     assert.deepEqual(query.skip.mock.calls[0].arguments, [10]);
@@ -159,5 +159,95 @@ describe('Admin users API', () => {
 
   it('returns 404 for a missing account', async () => {
     assert.equal((await fetch(url + '/' + account.id, authenticate('admin', null))).status, 404);
+  });
+
+  function statusRequest(action: string, options: RequestInit = {}, reason?: unknown, id = account.id) {
+    return fetch(url + '/' + id + '/status', {
+      method: 'PATCH', headers: { ...options.headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, reason, actor: 'forged' }),
+    });
+  }
+
+  it('requires authentication for status changes', async () => {
+    assert.equal((await statusRequest('activate')).status, 401);
+  });
+
+  for (const role of ['tenant', 'owner', 'agent']) {
+    it('denies status changes to ' + role, async () => {
+      assert.equal((await statusRequest('suspend', authenticate(role), 'Policy violation')).status, 403);
+    });
+  }
+
+  it('blocks self-suspension even with an uppercase ID', async () => {
+    mock.method(User, 'findById', () => ({
+      select: async () => ({ id: account.id, role: 'admin', isActive: true, tokenVersion: 0 }),
+    }));
+    const token = jwt.sign({ id: account.id, tokenVersion: 0 }, env.jwtSecret);
+    const options = { headers: { Authorization: 'Bearer ' + token } };
+    assert.equal((await statusRequest('suspend', options, 'Test', account.id.toUpperCase())).status, 403);
+  });
+
+  it('rejects invalid actions, identifiers and suspension reasons', async () => {
+    const options = authenticate();
+    for (const reason of [undefined, '   ', null, 42, 'a'.repeat(1001)]) {
+      assert.equal((await statusRequest('suspend', options, reason)).status, 400);
+    }
+    assert.equal((await statusRequest('delete', options)).status, 400);
+    assert.equal((await statusRequest('activate', options, undefined, 'invalid')).status, 400);
+  });
+
+  for (const [action, previousStatus, newStatus] of [
+    ['activate', 'inactive', 'active'], ['suspend', 'active', 'suspended'], ['restore', 'suspended', 'active'],
+  ]) {
+    it('guards and audits ' + action + ' in the same write', async () => {
+      const update = mock.method(User, 'findOneAndUpdate', () => ({
+        select: async () => ({ ...record, isActive: newStatus === 'active' }),
+      }));
+      const response = await statusRequest(action, authenticate(), '  Reviewed  ');
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { user: { ...account, isActive: newStatus === 'active' } });
+      const args: readonly unknown[] = update.mock.calls[0].arguments;
+      assert.deepEqual(args[0], {
+        _id: account.id, isActive: previousStatus === 'active',
+        suspendedAt: previousStatus === 'suspended' ? { $ne: null } : null,
+      });
+      const at = (args[1] as { $push: { adminHistory: { at: Date } } }).$push.adminHistory.at;
+      assert.ok(at instanceof Date);
+      assert.deepEqual(args[1], {
+        $set: newStatus === 'active' ? { isActive: true } : { isActive: false, suspendedAt: at },
+        $unset: { resetPasswordTokenHash: 1, resetPasswordExpiresAt: 1, ...(newStatus === 'active' && { suspendedAt: 1 }) },
+        $inc: { tokenVersion: 1 },
+        $push: { adminHistory: {
+          action, actor: 'caller', previousStatus, newStatus, at, fields: ['isActive', 'suspendedAt'], reason: 'Reviewed',
+        } },
+      });
+    });
+  }
+
+  it('reports stale or duplicate changes separately from missing users', async () => {
+    const auth = authenticate();
+    mock.method(User, 'findOneAndUpdate', () => ({ select: async () => null }));
+    mock.method(User, 'exists', async () => ({ _id: account.id }));
+    assert.equal((await statusRequest('suspend', auth, 'Policy violation')).status, 409);
+    assert.equal((await statusRequest('restore', auth)).status, 409);
+  });
+
+  it('returns 404 for a status change on a missing user', async () => {
+    mock.method(User, 'findOneAndUpdate', () => ({ select: async () => null }));
+    mock.method(User, 'exists', async () => null);
+    assert.equal((await statusRequest('activate', authenticate())).status, 404);
+  });
+
+  it('denies protected access during suspension and requires a fresh token after restoration', async () => {
+    const session = { id: account.id, role: 'tenant', isActive: false, tokenVersion: 1 };
+    mock.method(User, 'findById', () => ({ select: async () => session }));
+    const me = (tokenVersion: number) => fetch(new URL('/api/auth/me', url), {
+      headers: { Authorization: 'Bearer ' + jwt.sign({ id: account.id, tokenVersion }, env.jwtSecret) },
+    });
+    assert.equal((await me(1)).status, 401);
+    session.isActive = true;
+    session.tokenVersion = 2;
+    assert.equal((await me(1)).status, 401);
+    assert.equal((await me(2)).status, 200);
   });
 });
