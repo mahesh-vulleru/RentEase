@@ -5,6 +5,9 @@ import { AuthRequest, protect } from '../middleware/auth.js';
 import { User, UserRole } from '../models/User.js';
 
 const router = Router();
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_REGEX = /^[+\d\s()-]{7,20}$/;
+const SELF_REGISTER_ROLES: readonly UserRole[] = ['tenant', 'owner', 'agent'];
 
 function signToken(id: string): string {
   return jwt.sign({ id }, env.jwtSecret, {
@@ -12,30 +15,103 @@ function signToken(id: string): string {
   });
 }
 
+export interface RegisterInput {
+  name?: string;
+  email?: string;
+  password?: string;
+  role?: string;
+  phone?: string;
+}
+
+export function validateRegistrationInput(body: RegisterInput): {
+  valid: boolean;
+  status?: number;
+  message?: string;
+  errors?: Record<string, string>;
+  normalized?: {
+    name: string;
+    email: string;
+    password: string;
+    role: UserRole;
+    phone?: string;
+  };
+} {
+  const errors: Record<string, string> = {};
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+  const rawRole = typeof body.role === 'string' ? body.role.trim().toLowerCase() : 'tenant';
+
+  if (rawRole === 'admin') {
+    return {
+      valid: false,
+      status: 403,
+      message: 'Admin accounts cannot be self-registered',
+    };
+  }
+
+  if (!SELF_REGISTER_ROLES.includes(rawRole as UserRole)) {
+    errors.role = 'Role must be tenant, owner, or agent';
+  }
+
+  if (name.length < 2 || name.length > 100) {
+    errors.name = 'Full name must be between 2 and 100 characters';
+  }
+
+  if (!EMAIL_REGEX.test(email)) {
+    errors.email = 'Please enter a valid email address';
+  }
+
+  if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+    errors.password = 'Password must be at least 8 characters and include a letter and a number';
+  }
+
+  if (phone && !PHONE_REGEX.test(phone)) {
+    errors.phone = 'Please enter a valid phone number';
+  }
+
+  if (Object.keys(errors).length > 0) {
+    const firstError = Object.values(errors)[0];
+    return { valid: false, status: 400, message: firstError, errors };
+  }
+
+  return {
+    valid: true,
+    normalized: {
+      name,
+      email,
+      password,
+      role: rawRole as UserRole,
+      ...(phone ? { phone } : {}),
+    },
+  };
+}
+
 router.post('/register', async (req, res: Response) => {
   try {
-    const { name, email, password, role, phone } = req.body as {
-      name: string;
-      email: string;
-      password: string;
-      role?: UserRole;
-      phone?: string;
-    };
-
-    const existing = await User.findOne({ email });
-    if (existing) {
-      res.status(400).json({ message: 'Email is already registered' });
+    const validation = validateRegistrationInput((req.body ?? {}) as RegisterInput);
+    if (!validation.valid || !validation.normalized) {
+      res.status(validation.status ?? 400).json({
+        message: validation.message ?? 'Invalid registration data',
+        ...(validation.errors ? { errors: validation.errors } : {}),
+      });
       return;
     }
 
-    const allowedRoles: UserRole[] = ['tenant', 'owner', 'agent'];
-    const assignedRole: UserRole = role && allowedRoles.includes(role) ? role : 'tenant';
+    const { name, email, password, role, phone } = validation.normalized;
+
+    const existing = await User.findOne({ email });
+    if (existing) {
+      res.status(409).json({ message: 'An account with this email already exists' });
+      return;
+    }
 
     const user = await User.create({
       name,
       email,
       password,
-      role: assignedRole,
+      role,
       phone,
     });
 
@@ -51,7 +127,12 @@ router.post('/register', async (req, res: Response) => {
       },
     });
   } catch (error) {
-    res.status(400).json({ message: (error as Error).message });
+    const err = error as { code?: number; message?: string };
+    if (err.code === 11000) {
+      res.status(409).json({ message: 'An account with this email already exists' });
+      return;
+    }
+    res.status(400).json({ message: 'Unable to complete registration' });
   }
 });
 
