@@ -15,6 +15,8 @@ import { AboutPage } from './pages/public/AboutPage';
 import { TenantDashboard } from './pages/dashboards/TenantDashboard';
 import { SavedPropertiesPage } from './pages/dashboards/SavedPropertiesPage';
 import { TenantApplicationsPage } from './pages/dashboards/TenantApplicationsPage';
+import { TenantMaintenancePage } from './pages/dashboards/TenantMaintenancePage';
+import { TenantPaymentsPage } from './pages/dashboards/TenantPaymentsPage';
 import { TenantSettingsPage } from './pages/dashboards/TenantSettingsPage';
 import { OwnerDashboard } from './pages/dashboards/OwnerDashboard';
 import { AgentDashboard } from './pages/dashboards/AgentDashboard';
@@ -24,6 +26,7 @@ import { AgentVisitsPage } from './pages/dashboards/AgentVisitsPage';
 import { AgentAgreementsPage } from './pages/dashboards/AgentAgreementsPage';
 import { AdminDashboard } from './pages/dashboards/AdminDashboard';
 import { AdminUsers } from './pages/dashboards/AdminUsers';
+import { AdminBookings } from './pages/dashboards/AdminBookings';
 import { ProfilePage } from './pages/dashboards/ProfilePage';
 
 export default function App() {
@@ -48,6 +51,8 @@ export default function App() {
               <Route path="/dashboard/tenant" element={<TenantDashboard />} />
               <Route path="/dashboard/tenant/saved" element={<SavedPropertiesPage />} />
               <Route path="/dashboard/tenant/applications" element={<TenantApplicationsPage />} />
+              <Route path="/dashboard/tenant/payments" element={<TenantPaymentsPage />} />
+              <Route path="/dashboard/tenant/maintenance" element={<TenantMaintenancePage />} />
               <Route path="/dashboard/tenant/settings" element={<TenantSettingsPage />} />
             </Route>
           </Route>
@@ -72,6 +77,7 @@ export default function App() {
             <Route element={<DashboardLayout />}>
               <Route path="/dashboard/admin" element={<AdminDashboard />} />
               <Route path="/dashboard/admin/users" element={<AdminUsers />} />
+              <Route path="/dashboard/admin/bookings" element={<AdminBookings />} />
             </Route>
           </Route>
 
