@@ -1,4 +1,5 @@
 import { Router, Response } from 'express';
+import mongoose from 'mongoose';
 import { AuthRequest, authorize, protect } from '../middleware/auth.js';
 import { Lease } from '../models/Lease.js';
 import { MaintenanceRequest } from '../models/MaintenanceRequest.js';
@@ -7,6 +8,29 @@ import { Property } from '../models/Property.js';
 import { User } from '../models/User.js';
 
 const router = Router();
+
+router.get('/admin/health', protect, authorize('admin'), async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { readyState, db } = mongoose.connection;
+  let connected = false;
+  if (readyState === 1 && db) {
+    try {
+      const result = await db.command({ ping: 1 }, { timeoutMS: 2000 });
+      connected = result.ok === 1;
+    } catch {
+      // Driver errors can include connection details. Only report the check outcome.
+    }
+  }
+
+  res.json({
+    status: connected ? 'healthy' : 'degraded',
+    api: 'healthy',
+    mongodb: connected ? 'healthy' : 'unavailable',
+    uptimeSeconds: Math.floor(process.uptime()),
+    checkedAt: new Date().toISOString(),
+    alerts: connected ? [] : ['MongoDB did not pass the connection check.'],
+  });
+});
 
 router.get('/admin/overview', protect, authorize('admin'), async (_req, res) => {
   const limit = 5;

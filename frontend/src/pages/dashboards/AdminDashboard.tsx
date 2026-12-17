@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Building2, ShieldCheck, Users } from 'lucide-react';
 import { StatCard } from '../../components/shared/StatCard';
 import { apiFetch } from '../../services/api';
+import { SystemHealth } from './SystemHealth';
 
 interface AdminOverview {
   stats: { totalUsers: number; totalProperties: number; pendingVerifications: number };
@@ -71,6 +72,7 @@ export function AdminDashboard() {
           </div>
         </>
       )}
+      <SystemHealth />
     </div>
   );
 }

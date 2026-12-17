@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, Building2, CalendarCheck, Inbox, RefreshCw, Users } from 'lucide-react';
+import { AlertCircle, Building2, CalendarCheck, CheckCircle2, Inbox, RefreshCw, Users } from 'lucide-react';
 import { StatCard } from '../../components/shared/StatCard';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
@@ -12,6 +12,7 @@ interface AgentDashboardData {
     activeLeadCount: number;
     upcomingVisitCount: number;
     pendingEnquiryCount: number;
+    completedEnquiryCount?: number;
   };
   assignedProperties: Array<{
     _id: string;
@@ -120,6 +121,7 @@ export function AgentDashboard() {
     activeLeadCount: 0,
     upcomingVisitCount: 0,
     pendingEnquiryCount: 0,
+    completedEnquiryCount: 0,
   };
   const agentName = data?.agent?.name || user?.name || 'Agent';
 
@@ -168,6 +170,34 @@ export function AgentDashboard() {
           subtitle="Awaiting response"
           icon={<Inbox className="h-5 w-5" />}
         />
+        <StatCard
+          title="Completed Enquiries"
+          value={summary.completedEnquiryCount ?? 0}
+          subtitle="Approved & closed"
+          icon={<CheckCircle2 className="h-5 w-5" />}
+        />
+      </div>
+
+      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+        <h2 className="text-base font-semibold text-slate-900">Recent Enquiries</h2>
+        {data?.recentClientInteractions?.length ? (
+          <div className="mt-4 divide-y divide-slate-100 text-sm">
+            {data.recentClientInteractions.slice(0, 3).map((enquiry) => (
+              <div key={enquiry.id} className="flex items-center justify-between py-3">
+                <div>
+                  <p className="font-medium text-slate-900">{enquiry.propertyTitle}</p>
+                  <p className="text-xs text-slate-500">
+                    {enquiry.clientName}
+                    {enquiry.updatedAt ? ` • ${dateFmt.format(new Date(enquiry.updatedAt))}` : ''}
+                  </p>
+                </div>
+                <StatusBadge status={enquiry.status} />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-4 text-sm text-slate-500">No recent enquiries assigned yet.</p>
+        )}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
