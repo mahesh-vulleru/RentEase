@@ -32,10 +32,10 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
       onChange([...images, ...result.images]);
       setFailedFiles([]);
       setUploadSuccess(true);
-    } catch (err) {
+    } catch {
       setUploadSuccess(false);
       setFailedFiles(filesToUpload);
-      setError(err instanceof Error ? err.message : 'Failed to upload images');
+      setError('Property image upload failed. Please try again.');
     } finally {
       setIsUploading(false);
       setUploadProgress(null);
