@@ -106,6 +106,16 @@ router.get('/dashboard', protect, authorize('tenant', 'admin'), async (req: Auth
   }
 });
 
+function isValidMaintenancePhoto(value: string): boolean {
+  if (value.startsWith('/uploads/') || /^https?:\/\/.+/i.test(value)) {
+    return value.length <= 500;
+  }
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(value)) {
+    return value.length <= 700_000;
+  }
+  return false;
+}
+
 router.post(
   '/maintenance',
   protect,
@@ -118,6 +128,7 @@ router.post(
         title?: unknown;
         description?: unknown;
         priority?: unknown;
+        photos?: unknown;
       };
 
       const title = typeof body.title === 'string' ? body.title.trim() : '';
@@ -139,6 +150,20 @@ router.post(
         return;
       }
 
+      const rawPhotos = Array.isArray(body.photos) ? body.photos : [];
+      if (rawPhotos.length > 5) {
+        res.status(400).json({ message: 'Up to 5 maintenance photos are allowed' });
+        return;
+      }
+      const photos: string[] = [];
+      for (const item of rawPhotos) {
+        if (typeof item !== 'string' || !isValidMaintenancePhoto(item.trim())) {
+          res.status(400).json({ message: 'Invalid maintenance photo format' });
+          return;
+        }
+        photos.push(item.trim());
+      }
+
       let propertyId = typeof body.propertyId === 'string' ? body.propertyId.trim() : '';
       if (!propertyId) {
         const activeLease = await Lease.findOne({ tenant: tenantId, status: 'active' }).lean();
@@ -158,6 +183,7 @@ router.post(
         title,
         description,
         priority: rawPriority,
+        photos,
         status: 'open',
       });
 
@@ -730,6 +756,60 @@ router.patch(
       });
     } catch {
       res.status(500).json({ message: 'Unable to close maintenance request' });
+    }
+  }
+);
+
+router.post(
+  '/maintenance/:id/photos',
+  protect,
+  authorize('tenant', 'admin'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      if (!Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid maintenance request identifier' });
+        return;
+      }
+
+      const incoming = Array.isArray(req.body?.photos) ? req.body.photos : [];
+      if (incoming.length === 0 || incoming.length > 5) {
+        res.status(400).json({ message: 'Provide between 1 and 5 photos' });
+        return;
+      }
+
+      const validPhotos: string[] = [];
+      for (const p of incoming) {
+        if (typeof p !== 'string' || !isValidMaintenancePhoto(p.trim())) {
+          res.status(400).json({ message: 'Invalid maintenance photo format' });
+          return;
+        }
+        validPhotos.push(p.trim());
+      }
+
+      const request = await MaintenanceRequest.findById(id);
+      if (!request) {
+        res.status(404).json({ message: 'Maintenance request not found' });
+        return;
+      }
+
+      if (req.user!.role !== 'admin' && String(request.tenant) !== req.user!.id) {
+        res.status(403).json({ message: 'Forbidden: cannot modify another tenant request' });
+        return;
+      }
+
+      const existing = request.photos ?? [];
+      if (existing.length + validPhotos.length > 5) {
+        res.status(400).json({ message: 'Maximum 5 photos allowed per maintenance request' });
+        return;
+      }
+
+      request.photos = [...existing, ...validPhotos];
+      await request.save();
+
+      res.json({ message: 'Photos added to maintenance request', maintenanceRequest: request });
+    } catch {
+      res.status(500).json({ message: 'Unable to attach maintenance photos' });
     }
   }
 );
