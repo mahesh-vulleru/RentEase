@@ -121,7 +121,7 @@ export function PropertyImageUpload({ images, onChange }: PropertyImageUploadPro
       {uploadSuccess && !isUploading && !error && (
         <p role="status" className="flex items-center gap-1.5 text-xs text-emerald-600">
           <CheckCircle2 className="h-3.5 w-3.5" />
-          Upload complete
+          Property image uploaded successfully.
         </p>
       )}
 
