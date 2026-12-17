@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, Building2, CalendarCheck, Check, CheckCircle2, Copy, Inbox, RefreshCw, Users, X } from 'lucide-react';
+import { AlertCircle, Building2, CalendarCheck, Check, CheckCircle2, Copy, Download, Inbox, RefreshCw, Users, X } from 'lucide-react';
 import { StatCard } from '../../components/shared/StatCard';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
@@ -90,6 +90,37 @@ export function AgentDashboard() {
     const cleaned = phone.trim().replace(/[^\d+]/g, '');
     const digits = cleaned.replace(/\D/g, '');
     return digits.length >= 7 ? cleaned : null;
+  };
+
+  const escapeCsvCell = (value?: string) => {
+    const str = value ?? '';
+    if (/[",\r\n]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const handleExportCsv = () => {
+    const headers = ['Customer Name', 'Property', 'Status', 'Message', 'Created At'];
+    const rows = allEnquiries.map((enquiry) =>
+      [
+        escapeCsvCell(enquiry.clientName),
+        escapeCsvCell(enquiry.propertyTitle),
+        escapeCsvCell(enquiry.status),
+        escapeCsvCell(enquiry.message),
+        escapeCsvCell(enquiry.createdAt || enquiry.updatedAt),
+      ].join(',')
+    );
+    const csvContent = [headers.join(','), ...rows].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'agent-enquiries.csv';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const handleCopyContact = async (value: string) => {
@@ -253,6 +284,15 @@ export function AgentDashboard() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={allEnquiries.length === 0}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export CSV
+            </button>
             <button
               type="button"
               onClick={fetchDashboard}
