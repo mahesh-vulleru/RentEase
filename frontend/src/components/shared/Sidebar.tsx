@@ -27,8 +27,8 @@ const roleNavItems: Record<UserRole, { label: string; to: string; icon: React.Co
     { label: 'Payments', to: '/dashboard/owner', icon: CreditCard },
   ],
   agent: [
-    { label: 'Agent Desk', to: '/dashboard/agent', icon: LayoutDashboard },
-    { label: 'Listings', to: '/properties', icon: Building2 },
+    { label: 'Overview', to: '/dashboard/agent', icon: LayoutDashboard },
+    { label: 'Assigned Properties', to: '/dashboard/agent/properties', icon: Building2 },
     { label: 'Clients', to: '/dashboard/agent', icon: Users },
     { label: 'Maintenance', to: '/dashboard/agent', icon: Wrench },
   ],
