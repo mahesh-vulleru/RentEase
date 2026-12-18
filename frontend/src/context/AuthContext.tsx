@@ -31,6 +31,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    const handleUnauthorized = () => {
+      localStorage.removeItem('rentease_token');
+      localStorage.removeItem('rentease_user');
+      setToken(null);
+      setUser(null);
+    };
+    window.addEventListener('rentease:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('rentease:unauthorized', handleUnauthorized);
+  }, []);
+
+  useEffect(() => {
     if (!token) return;
     let active = true;
     setLoading(true);
